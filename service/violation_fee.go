@@ -116,8 +116,10 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 		return false
 	}
 
-	groupRatio := relayInfo.PriceData.GroupRatioInfo.GroupRatio
-	feeQuota := calcViolationFeeQuota(settings.ViolationDeductionAmount, groupRatio)
+	groupRatioInfo := relayInfo.PriceData.GroupRatioInfo
+	groupRatio := groupRatioInfo.GroupRatio
+	effectiveRatio := groupRatioInfo.EffectiveRatio()
+	feeQuota := calcViolationFeeQuota(settings.ViolationDeductionAmount, effectiveRatio)
 	if feeQuota <= 0 {
 		return false
 	}
@@ -144,6 +146,9 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 		"upstream_error_type":  oai.Type,
 		"upstream_error_code":  fmt.Sprintf("%v", oai.Code),
 		"violation_fee_marker": CSAMViolationMarker,
+	}
+	if (groupRatioInfo.HasModelRatio || groupRatioInfo.GroupModelRatio > 0) && groupRatioInfo.GroupModelRatio != 1.0 {
+		other["group_model_ratio"] = groupRatioInfo.GroupModelRatio
 	}
 
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{

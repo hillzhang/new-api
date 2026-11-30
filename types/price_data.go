@@ -41,6 +41,7 @@ type PriceData struct {
 	UsePrice             bool
 	Quota                int // 按次计费的最终额度（MJ / Task）
 	QuotaToPreConsume    int // 按量计费的预消耗额度
+	PreConsumeBaseQuota  float64
 	GroupRatioInfo       GroupRatioInfo
 }
 

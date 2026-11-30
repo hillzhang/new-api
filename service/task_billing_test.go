@@ -875,16 +875,27 @@ func TestRecalculate_ActualQuotaZero(t *testing.T) {
 
 	const userID = 13
 	const initQuota = 10000
+	const preConsumed = 5000
 
 	seedUser(t, userID, initQuota)
 
-	task := makeTask(userID, 0, 5000, 0, BillingSourceWallet, 0)
-
+	// When preConsumed > 0 and actualQuota == 0, refund full pre-consumed quota.
+	task := makeTask(userID, 0, preConsumed, 0, BillingSourceWallet, 0)
 	RecalculateTaskQuota(ctx, task, 0, "zero actual")
 
-	// No change (early return)
-	assert.Equal(t, initQuota, getUserQuota(t, userID))
-	assert.Equal(t, int64(0), countLogs(t))
+	assert.Equal(t, 0, task.Quota)
+	assert.Equal(t, initQuota+preConsumed, getUserQuota(t, userID))
+	assert.Equal(t, int64(1), countLogs(t))
+	lastLog := getLastLog(t)
+	require.NotNil(t, lastLog)
+	assert.Equal(t, model.LogTypeRefund, lastLog.Type)
+	assert.Equal(t, preConsumed, lastLog.Quota)
+
+	// When both preConsumed == 0 and actualQuota == 0, it is a no-op.
+	taskZero := makeTask(userID, 0, 0, 0, BillingSourceWallet, 0)
+	RecalculateTaskQuota(ctx, taskZero, 0, "both zero")
+	assert.Equal(t, initQuota+preConsumed, getUserQuota(t, userID))
+	assert.Equal(t, int64(1), countLogs(t))
 }
 
 func TestRecalculate_Subscription_NegativeDelta(t *testing.T) {
@@ -1284,7 +1295,9 @@ func TestRecalculateTaskQuotaByTokens_WithGroupModelRatio(t *testing.T) {
 	assert.Equal(t, initQuota+(preConsumed-800), getUserQuota(t, userID))
 	assert.Equal(t, tokenRemain+(preConsumed-800), getTokenRemainQuota(t, tokenID))
 
-	// Test 0.0 ratio (free model, actualQuota <= 0 is no-op as tested in TestRecalculate_ZeroActualQuota_NoOp)
+	// Test 0.0 ratio (free model: refunds full pre-consumed quota)
+	userQuotaBeforeFree := getUserQuota(t, userID)
+	tokenRemainBeforeFree := getTokenRemainQuota(t, tokenID)
 	taskFree := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
 	taskFree.Properties.OriginModelName = "free-model"
 	taskFree.PrivateData.BillingContext = &model.TaskBillingContext{
@@ -1295,6 +1308,7 @@ func TestRecalculateTaskQuotaByTokens_WithGroupModelRatio(t *testing.T) {
 		HasGroupModelRatio: true,
 	}
 	RecalculateTaskQuotaByTokens(ctx, taskFree, 1000)
-	// Because actualQuota calculates to 0, RecalculateTaskQuota early returns (task.Quota remains preConsumed)
-	assert.Equal(t, preConsumed, taskFree.Quota)
+	assert.Equal(t, 0, taskFree.Quota)
+	assert.Equal(t, userQuotaBeforeFree+preConsumed, getUserQuota(t, userID))
+	assert.Equal(t, tokenRemainBeforeFree+preConsumed, getTokenRemainQuota(t, tokenID))
 }

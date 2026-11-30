@@ -1024,3 +1024,90 @@ func BenchmarkRatioBilling_Parallel(b *testing.B) {
 		}
 	})
 }
+
+func TestPrepareNonTieredBillingForSelectedGroupUpdatesReservation(t *testing.T) {
+	billing := &recordingBillingSettler{preConsumedQuota: 50_000}
+	relayInfo := &relaycommon.RelayInfo{
+		Billing:               billing,
+		FinalPreConsumedQuota: 50_000,
+		PriceData: types.PriceData{
+			ModelRatio:          1.0,
+			PreConsumeBaseQuota: 500_000,
+			QuotaToPreConsume:   50_000,
+			GroupRatioInfo: types.GroupRatioInfo{
+				GroupRatio:      0.10,
+				GroupModelRatio: 2.0,
+				HasModelRatio:   true,
+			},
+		},
+	}
+
+	require.Nil(t, PrepareNonTieredBillingForSelectedGroup(nil, relayInfo))
+	require.Equal(t, []int{100_000}, billing.reserveTargets)
+	assert.Equal(t, 100_000, billing.preConsumedQuota)
+	assert.Equal(t, 100_000, relayInfo.FinalPreConsumedQuota)
+	assert.Equal(t, 100_000, relayInfo.PriceData.QuotaToPreConsume)
+}
+
+func TestPrepareNonTieredBillingForSelectedGroupStartsBillingAfterFreeGroup(t *testing.T) {
+	truncate(t)
+	gin.SetMode(gin.TestMode)
+
+	const userID = 701
+	seedUser(t, userID, 500_000)
+
+	relayInfo := &relaycommon.RelayInfo{
+		UserId:          userID,
+		IsPlayground:    true,
+		ForcePreConsume: true,
+		OriginModelName: "gpt-test",
+		UserSetting: dto.UserSetting{
+			BillingPreference: "wallet_only",
+		},
+		PriceData: types.PriceData{
+			FreeModel:           true,
+			ModelRatio:          1.0,
+			PreConsumeBaseQuota: 500_000,
+			GroupRatioInfo: types.GroupRatioInfo{
+				GroupRatio:      0.10,
+				GroupModelRatio: 2.0,
+				HasModelRatio:   true,
+			},
+		},
+	}
+	ctx, _ := gin.CreateTestContext(nil)
+
+	require.Nil(t, PrepareNonTieredBillingForSelectedGroup(ctx, relayInfo))
+	require.NotNil(t, relayInfo.Billing)
+	assert.False(t, relayInfo.PriceData.FreeModel)
+	assert.Equal(t, 100_000, relayInfo.FinalPreConsumedQuota)
+	assert.Equal(t, 100_000, relayInfo.PriceData.QuotaToPreConsume)
+
+	userQuota, err := model.GetUserQuota(userID, false)
+	require.NoError(t, err)
+	assert.Equal(t, 400_000, userQuota)
+}
+
+func TestPrepareNonTieredBillingForSelectedGroupPaidToFreeKeepsSession(t *testing.T) {
+	billing := &recordingBillingSettler{preConsumedQuota: 50_000}
+	relayInfo := &relaycommon.RelayInfo{
+		Billing:               billing,
+		FinalPreConsumedQuota: 50_000,
+		PriceData: types.PriceData{
+			FreeModel:           false,
+			ModelRatio:          1.0,
+			PreConsumeBaseQuota: 500_000,
+			QuotaToPreConsume:   50_000,
+			GroupRatioInfo: types.GroupRatioInfo{
+				GroupRatio:      0.10,
+				GroupModelRatio: 0.0,
+				HasModelRatio:   true,
+			},
+		},
+	}
+
+	require.Nil(t, PrepareNonTieredBillingForSelectedGroup(nil, relayInfo))
+	assert.Empty(t, billing.reserveTargets)
+	assert.False(t, relayInfo.PriceData.FreeModel)
+	assert.Equal(t, 50_000, relayInfo.FinalPreConsumedQuota)
+}

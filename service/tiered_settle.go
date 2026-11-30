@@ -3,10 +3,12 @@ package service
 import (
 	"net/http"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -154,6 +156,58 @@ func PrepareTieredBillingForSelectedGroup(c *gin.Context, relayInfo *relaycommon
 		return PreConsumeBilling(c, snap.EstimatedQuotaAfterGroup, relayInfo)
 	}
 	if err := relayInfo.Billing.Reserve(snap.EstimatedQuotaAfterGroup); err != nil {
+		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
+	}
+	relayInfo.FinalPreConsumedQuota = relayInfo.Billing.GetPreConsumedQuota()
+	return nil
+}
+
+// PrepareNonTieredBillingForSelectedGroup refreshes routing-dependent pre-consume
+// state for non-tiered requests after getChannel selects/switches a group.
+// If the initial group skipped pre-consume (FreeModel) and the selected group
+// is paid, it creates the pre-consume session; if a session already exists and
+// the new group requires a higher estimate, it reserves the difference.
+func PrepareNonTieredBillingForSelectedGroup(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.NewAPIError {
+	if relayInfo == nil {
+		return nil
+	}
+	if snap := relayInfo.TieredBillingSnapshot; snap != nil && snap.BillingMode == "tiered_expr" {
+		return nil
+	}
+
+	effectiveRatio := relayInfo.PriceData.GroupRatioInfo.EffectiveRatio()
+	enableFreePreConsume := operation_setting.GetQuotaSetting().EnableFreeModelPreConsume
+	modelIsFree := (relayInfo.PriceData.UsePrice && relayInfo.PriceData.ModelPrice == 0) ||
+		(!relayInfo.PriceData.UsePrice && relayInfo.PriceData.ModelRatio == 0)
+
+	if effectiveRatio == 0 || modelIsFree {
+		if relayInfo.Billing != nil {
+			return nil
+		}
+		if !enableFreePreConsume {
+			relayInfo.PriceData.FreeModel = true
+			relayInfo.PriceData.QuotaToPreConsume = 0
+			return nil
+		}
+	}
+
+	targetQuota, err := common.QuotaFromFloatStrict(relayInfo.PriceData.PreConsumeBaseQuota * effectiveRatio)
+	if err != nil {
+		return types.NewErrorWithStatusCode(
+			err,
+			types.ErrorCodeModelPriceError,
+			http.StatusBadRequest,
+			types.ErrOptionWithSkipRetry(),
+		)
+	}
+
+	relayInfo.PriceData.FreeModel = false
+	relayInfo.PriceData.QuotaToPreConsume = targetQuota
+
+	if relayInfo.Billing == nil {
+		return PreConsumeBilling(c, targetQuota, relayInfo)
+	}
+	if err := relayInfo.Billing.Reserve(targetQuota); err != nil {
 		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
 	relayInfo.FinalPreConsumedQuota = relayInfo.Billing.GetPreConsumedQuota()
