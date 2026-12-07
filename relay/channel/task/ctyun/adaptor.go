@@ -668,22 +668,18 @@ func ProcessCtyunOtherRatios(ctyunReq *CtyunVideoRequest) (map[string]float64, e
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-i2v": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-i2v-20260618": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-r2v": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-r2v-20260618": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
@@ -696,16 +692,16 @@ func ProcessCtyunOtherRatios(ctyunReq *CtyunVideoRequest) (map[string]float64, e
 			"1080P": 1.6 / 0.9,
 		},
 
-		// 阿里万相原生定价倍率
+		// 阿里万相原生定价倍率 (480P 基准：wan3.0-video=0.30, 720P=0.60, 1080P=1.20；wan3.0-video-prime=0.45, 720P=0.90, 1080P=1.80)
 		"wan3.0-video": {
 			"480P":  1,
-			"720P":  2,
-			"1080P": 4,
+			"720P":  0.6 / 0.3,
+			"1080P": 1.2 / 0.3,
 		},
 		"wan3.0-video-prime": {
 			"480P":  1,
-			"720P":  2,
-			"1080P": 4,
+			"720P":  0.9 / 0.45,
+			"1080P": 1.8 / 0.45,
 		},
 		"wan2.7-i2v": {
 			"720P":  1,

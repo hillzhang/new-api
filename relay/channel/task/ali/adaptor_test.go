@@ -303,3 +303,44 @@ func TestTaskAliHappyHorseConversionAndBilling(t *testing.T) {
 	require.NoError(t, err)
 	require.InDelta(t, 1.6/0.9, ratiosEdit["resolution-1080P"], 1e-6)
 }
+
+func TestTaskAliWan30ConversionAndBilling(t *testing.T) {
+	adaptor := &TaskAdaptor{}
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}}
+
+	// 1. wan3.0-video multimodal + 1080P (4x)
+	reqWan30, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model:          "wan3.0-video",
+		Prompt:         "a cinematic scene",
+		Image:          "https://example.com/ref.png",
+		InputReference: "https://example.com/ref.mp4",
+		Images:         []string{"https://example.com/voice.mp3"},
+		Size:           "1080P",
+		Seconds:        "8",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "1080P", reqWan30.Parameters.Resolution)
+	require.Equal(t, 8, reqWan30.Parameters.Duration)
+	require.Equal(t, []AliVideoMedia{
+		{Type: "reference_image", URL: "https://example.com/ref.png"},
+		{Type: "reference_audio", URL: "https://example.com/voice.mp3"},
+		{Type: "reference_video", URL: "https://example.com/ref.mp4"},
+	}, reqWan30.Input.Media)
+	ratios1080, err := ProcessAliOtherRatios(reqWan30)
+	require.NoError(t, err)
+	require.InDelta(t, 4.0, ratios1080["resolution-1080P"], 1e-6)
+
+	// 2. wan3.0-video-prime 480P (1x) + 16:9 ratio
+	reqPrime, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model:  "wan3.0-video-prime",
+		Prompt: "a mountain sunrise",
+		Size:   "16:9",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "720P", reqPrime.Parameters.Resolution)
+	require.Equal(t, "16:9", reqPrime.Parameters.Ratio)
+	require.Equal(t, 5, reqPrime.Parameters.Duration)
+	ratios720, err := ProcessAliOtherRatios(reqPrime)
+	require.NoError(t, err)
+	require.InDelta(t, 2.0, ratios720["resolution-720P"], 1e-6)
+}

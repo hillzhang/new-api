@@ -219,6 +219,17 @@ func sizeToResolution(size string) (string, error) {
 func ProcessAliOtherRatios(aliReq *AliVideoRequest) (map[string]float64, error) {
 	otherRatios := make(map[string]float64)
 	aliRatios := map[string]map[string]float64{
+		// 万相 3.0 (480P 基准：wan3.0-video=0.30, 720P=0.60, 1080P=1.20；wan3.0-video-prime=0.45, 720P=0.90, 1080P=1.80)
+		"wan3.0-video": {
+			"480P":  1,
+			"720P":  0.6 / 0.3,
+			"1080P": 1.2 / 0.3,
+		},
+		"wan3.0-video-prime": {
+			"480P":  1,
+			"720P":  0.9 / 0.45,
+			"1080P": 1.8 / 0.45,
+		},
 		"wan2.7-i2v": {
 			"720P":  1,
 			"1080P": 1 / 0.6,
@@ -293,22 +304,18 @@ func ProcessAliOtherRatios(aliReq *AliVideoRequest) (map[string]float64, error) 
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-i2v": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-i2v-20260618": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-r2v": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-r2v-20260618": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
@@ -344,6 +351,10 @@ func ProcessAliOtherRatios(aliReq *AliVideoRequest) (map[string]float64, error) 
 	return otherRatios, nil
 }
 
+func isWan30(model string) bool {
+	return strings.HasPrefix(model, "wan3.0")
+}
+
 func isWan27I2VModel(model string) bool {
 	return strings.HasPrefix(model, "wan2.7-i2v")
 }
@@ -375,6 +386,15 @@ func isVideoMediaURL(raw string) bool {
 		strings.Contains(lower, ".mov") ||
 		strings.Contains(lower, ".webm") ||
 		strings.Contains(lower, ".avi")
+}
+
+func isAudioMediaURL(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(lower, "data:audio/") ||
+		strings.Contains(lower, ".mp3") ||
+		strings.Contains(lower, ".wav") ||
+		strings.Contains(lower, ".aac") ||
+		strings.Contains(lower, ".m4a")
 }
 
 func firstNonEmpty(values ...string) string {
@@ -587,6 +607,90 @@ func (a *TaskAdaptor) convertHappyHorseRequest(upstreamModel string, req relayco
 	return aliReq, nil
 }
 
+func (a *TaskAdaptor) convertWan30Request(upstreamModel string, req relaycommon.TaskSubmitReq) (*AliVideoRequest, error) {
+	aliReq := &AliVideoRequest{
+		Model: upstreamModel,
+		Input: AliVideoInput{
+			Prompt: req.Prompt,
+		},
+		Parameters: &AliVideoParameters{
+			Resolution:   "720P",
+			PromptExtend: true,
+			Watermark:    false,
+		},
+	}
+
+	if trimmedSize := strings.TrimSpace(req.Size); trimmedSize != "" {
+		if strings.Contains(trimmedSize, ":") {
+			aliReq.Parameters.Ratio = trimmedSize
+		} else if strings.Contains(trimmedSize, "*") {
+			res, err := sizeToResolution(trimmedSize)
+			if err != nil {
+				return nil, err
+			}
+			aliReq.Parameters.Resolution = res
+		} else {
+			normRes := strings.ToUpper(trimmedSize)
+			if !strings.HasSuffix(normRes, "P") {
+				normRes += "P"
+			}
+			aliReq.Parameters.Resolution = normRes
+		}
+	}
+
+	appendMultimodal := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return
+		}
+		if isVideoMediaURL(trimmed) {
+			aliReq.Input.Media = append(aliReq.Input.Media, AliVideoMedia{Type: "reference_video", URL: trimmed})
+		} else if isAudioMediaURL(trimmed) {
+			aliReq.Input.Media = append(aliReq.Input.Media, AliVideoMedia{Type: "reference_audio", URL: trimmed})
+		} else {
+			aliReq.Input.Media = append(aliReq.Input.Media, AliVideoMedia{Type: "reference_image", URL: trimmed})
+		}
+	}
+	appendMultimodal(req.Image)
+	for _, img := range req.Images {
+		appendMultimodal(img)
+	}
+	appendMultimodal(req.InputReference)
+
+	if req.Duration > 0 {
+		aliReq.Parameters.Duration = req.Duration
+	} else if req.Seconds != "" {
+		seconds, err := strconv.Atoi(req.Seconds)
+		if err != nil {
+			return nil, errors.Wrap(err, "convert seconds to int failed")
+		}
+		aliReq.Parameters.Duration = seconds
+	}
+	if aliReq.Parameters.Duration <= 0 {
+		aliReq.Parameters.Duration = 5
+	}
+
+	if req.Metadata != nil {
+		metadataBytes, err := common.Marshal(req.Metadata)
+		if err != nil {
+			return nil, errors.Wrap(err, "marshal metadata failed")
+		}
+		if err := common.Unmarshal(metadataBytes, aliReq); err != nil {
+			return nil, errors.Wrap(err, "unmarshal metadata failed")
+		}
+	}
+
+	if aliReq.Model != upstreamModel {
+		return nil, errors.New("can't change model with metadata")
+	}
+	if aliReq.Parameters.Ratio == "" && aliReq.Parameters.AspectRatio != "" {
+		aliReq.Parameters.Ratio = aliReq.Parameters.AspectRatio
+	}
+	aliReq.Parameters.AspectRatio = ""
+
+	return aliReq, nil
+}
+
 func (a *TaskAdaptor) convertToAliRequest(info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) (*AliVideoRequest, error) {
 	upstreamModel := req.Model
 	if info.IsModelMapped {
@@ -594,6 +698,9 @@ func (a *TaskAdaptor) convertToAliRequest(info *relaycommon.RelayInfo, req relay
 	}
 	if isHappyHorseModel(upstreamModel) {
 		return a.convertHappyHorseRequest(upstreamModel, req)
+	}
+	if isWan30(upstreamModel) {
+		return a.convertWan30Request(upstreamModel, req)
 	}
 	aliReq := &AliVideoRequest{
 		Model: upstreamModel,
@@ -700,9 +807,13 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	}
 
 	// metadata can override Duration past standard request validation;
-	// cap it because it is used as a billing multiplier.
+	// guard against <= 0 (e.g. duration=-1 smart duration or omitted video-edit duration) and cap max.
+	billingSeconds := aliReq.Parameters.Duration
+	if billingSeconds <= 0 {
+		billingSeconds = 5
+	}
 	otherRatios := map[string]float64{
-		"seconds": float64(min(aliReq.Parameters.Duration, relaycommon.MaxTaskDurationSeconds)),
+		"seconds": float64(min(billingSeconds, relaycommon.MaxTaskDurationSeconds)),
 	}
 	ratios, err := ProcessAliOtherRatios(aliReq)
 	if err != nil {
