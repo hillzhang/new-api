@@ -14,6 +14,17 @@ var ModelList = []string{
 	"wanx2.1-i2v-turbo",  // 万相2.1极速版（无声视频）
 	"wanx2.1-t2v-plus",   // 万相2.1文生视频专业版
 	"wanx2.1-t2v-turbo",  // 万相2.1文生视频极速版
+	"happyhorse-1.1-t2v",
+	"happyhorse-1.1-i2v",
+	"happyhorse-1.1-r2v",
+	"happyhorse-1.0-t2v",
+	"happyhorse-1.0-t2v-20260618",
+	"happyhorse-1.0-i2v",
+	"happyhorse-1.0-i2v-20260618",
+	"happyhorse-1.0-r2v",
+	"happyhorse-1.0-r2v-20260618",
+	"happyhorse-1.0-video-edit",
+	"happyhorse-1.0-video-edit-20260618",
 }
 
 var ChannelName = "ali"

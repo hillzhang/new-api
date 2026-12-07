@@ -252,3 +252,54 @@ func TestTaskAliNormalizeBaseURLAndMappedT2V(t *testing.T) {
 	require.Equal(t, "wan2.6-t2v", aliReq.Model)
 	require.Equal(t, "1280*720", aliReq.Parameters.Size)
 }
+
+func TestTaskAliHappyHorseConversionAndBilling(t *testing.T) {
+	adaptor := &TaskAdaptor{}
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}}
+
+	// 1. happyhorse-1.1-t2v 480P (0.45 / 0.9 = 0.5x)
+	reqT2V, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model:   "happyhorse-1.1-t2v",
+		Prompt:  "a running horse",
+		Size:    "480P",
+		Seconds: "6",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "480P", reqT2V.Parameters.Resolution)
+	require.Equal(t, "16:9", reqT2V.Parameters.Ratio)
+	require.Equal(t, 6, reqT2V.Parameters.Duration)
+	ratios480, err := ProcessAliOtherRatios(reqT2V)
+	require.NoError(t, err)
+	require.InDelta(t, 0.5, ratios480["resolution-480P"], 1e-6)
+
+	// 2. happyhorse-1.1-i2v 1080P (1.2 / 0.9)
+	reqI2V, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model: "happyhorse-1.1-i2v",
+		Image: "https://example.com/first.png",
+		Size:  "1080P",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []AliVideoMedia{{Type: "first_frame", URL: "https://example.com/first.png"}}, reqI2V.Input.Media)
+	require.Empty(t, reqI2V.Input.ImgURL)
+	ratios1080, err := ProcessAliOtherRatios(reqI2V)
+	require.NoError(t, err)
+	require.InDelta(t, 1.2/0.9, ratios1080["resolution-1080P"], 1e-6)
+
+	// 3. happyhorse-1.0-video-edit (no default duration, 1080P = 1.6 / 0.9)
+	reqEdit, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model:          "happyhorse-1.0-video-edit",
+		Prompt:         "change style",
+		InputReference: "https://example.com/src.mp4",
+		Images:         []string{"https://example.com/ref.png"},
+		Size:           "1080P",
+	})
+	require.NoError(t, err)
+	require.Equal(t, 0, reqEdit.Parameters.Duration)
+	require.Equal(t, []AliVideoMedia{
+		{Type: "video", URL: "https://example.com/src.mp4"},
+		{Type: "reference_image", URL: "https://example.com/ref.png"},
+	}, reqEdit.Input.Media)
+	ratiosEdit, err := ProcessAliOtherRatios(reqEdit)
+	require.NoError(t, err)
+	require.InDelta(t, 1.6/0.9, ratiosEdit["resolution-1080P"], 1e-6)
+}

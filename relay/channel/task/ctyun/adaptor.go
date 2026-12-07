@@ -35,7 +35,7 @@ type CtyunVideoRequest struct {
 
 // CtyunVideoMedia 描述天翼云媒体输入
 type CtyunVideoMedia struct {
-	Type           string `json:"type"`                      // reference_image, reference_video, reference_audio, first_frame, last_frame, driving_audio, first_clip, file, link
+	Type           string `json:"type"` // reference_image, reference_video, reference_audio, first_frame, last_frame, driving_audio, first_clip, file, link
 	URL            string `json:"url"`
 	ReferenceVoice string `json:"reference_voice,omitempty"` // 音色参考音频 URL (wan2.7-r2v)
 }
@@ -660,12 +660,10 @@ func ProcessCtyunOtherRatios(ctyunReq *CtyunVideoRequest) (map[string]float64, e
 
 		// HappyHorse 1.0
 		"happyhorse-1.0-t2v": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-t2v-20260618": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
@@ -690,12 +688,10 @@ func ProcessCtyunOtherRatios(ctyunReq *CtyunVideoRequest) (map[string]float64, e
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-video-edit": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},
 		"happyhorse-1.0-video-edit-20260618": {
-			"480P":  1,
 			"720P":  1,
 			"1080P": 1.6 / 0.9,
 		},

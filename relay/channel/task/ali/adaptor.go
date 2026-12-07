@@ -55,8 +55,11 @@ type AliVideoInput struct {
 // AliVideoParameters 视频参数
 type AliVideoParameters struct {
 	Resolution   string `json:"resolution,omitempty"`    // 分辨率: 480P/720P/1080P（图生视频、首尾帧生视频）
+	Ratio        string `json:"ratio,omitempty"`         // 宽高比: 16:9/9:16/1:1等 (HappyHorse)
+	AspectRatio  string `json:"aspect_ratio,omitempty"`  // 兼容别名
 	Size         string `json:"size,omitempty"`          // 尺寸: 如 "832*480"（文生视频）
-	Duration     int    `json:"duration,omitempty"`      // 时长: 3-10秒
+	Duration     int    `json:"duration,omitempty"`      // 时长: 3-15秒
+	AudioSetting string `json:"audio_setting,omitempty"` // 音频控制: origin / auto (happyhorse-video-edit)
 	PromptExtend bool   `json:"prompt_extend,omitempty"` // 是否开启prompt智能改写
 	Watermark    bool   `json:"watermark,omitempty"`     // 是否添加水印
 	Audio        *bool  `json:"audio,omitempty"`         // 是否添加音频（wan2.5）
@@ -105,8 +108,11 @@ type AliMetadata struct {
 
 	// Parameters 相关
 	Resolution   *string `json:"resolution,omitempty"`    // 分辨率: 480P/720P/1080P
+	Ratio        *string `json:"ratio,omitempty"`         // 宽高比
+	AspectRatio  *string `json:"aspect_ratio,omitempty"`  // 兼容别名
 	Size         *string `json:"size,omitempty"`          // 尺寸: 如 "832*480"
 	Duration     *int    `json:"duration,omitempty"`      // 时长
+	AudioSetting *string `json:"audio_setting,omitempty"` // 音频控制
 	PromptExtend *bool   `json:"prompt_extend,omitempty"` // 是否开启prompt智能改写
 	Watermark    *bool   `json:"watermark,omitempty"`     // 是否添加水印
 	Audio        *bool   `json:"audio,omitempty"`         // 是否添加音频
@@ -261,6 +267,59 @@ func ProcessAliOtherRatios(aliReq *AliVideoRequest) (map[string]float64, error) 
 			"480P": 1,
 			"720P": 0.9 / 0.5,
 		},
+		// HappyHorse 1.1 (百炼定价：480P=0.45元/秒, 720P=0.90元/秒, 1080P=1.20元/秒，以720P为基准1.0)
+		"happyhorse-1.1-t2v": {
+			"480P":  0.45 / 0.9,
+			"720P":  1,
+			"1080P": 1.2 / 0.9,
+		},
+		"happyhorse-1.1-i2v": {
+			"480P":  0.45 / 0.9,
+			"720P":  1,
+			"1080P": 1.2 / 0.9,
+		},
+		"happyhorse-1.1-r2v": {
+			"480P":  0.45 / 0.9,
+			"720P":  1,
+			"1080P": 1.2 / 0.9,
+		},
+		// HappyHorse 1.0 (百炼定价：720P=0.90元/秒, 1080P=1.60元/秒)
+		"happyhorse-1.0-t2v": {
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
+		"happyhorse-1.0-t2v-20260618": {
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
+		"happyhorse-1.0-i2v": {
+			"480P":  1,
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
+		"happyhorse-1.0-i2v-20260618": {
+			"480P":  1,
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
+		"happyhorse-1.0-r2v": {
+			"480P":  1,
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
+		"happyhorse-1.0-r2v-20260618": {
+			"480P":  1,
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
+		"happyhorse-1.0-video-edit": {
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
+		"happyhorse-1.0-video-edit-20260618": {
+			"720P":  1,
+			"1080P": 1.6 / 0.9,
+		},
 	}
 	var resolution string
 
@@ -287,6 +346,35 @@ func ProcessAliOtherRatios(aliReq *AliVideoRequest) (map[string]float64, error) 
 
 func isWan27I2VModel(model string) bool {
 	return strings.HasPrefix(model, "wan2.7-i2v")
+}
+
+func isHappyHorseModel(model string) bool {
+	return strings.HasPrefix(model, "happyhorse")
+}
+
+func isHappyHorseT2V(model string) bool {
+	return isHappyHorseModel(model) && strings.Contains(model, "t2v")
+}
+
+func isHappyHorseI2V(model string) bool {
+	return isHappyHorseModel(model) && strings.Contains(model, "i2v")
+}
+
+func isHappyHorseR2V(model string) bool {
+	return isHappyHorseModel(model) && strings.Contains(model, "r2v")
+}
+
+func isHappyHorseVideoEdit(model string) bool {
+	return isHappyHorseModel(model) && strings.Contains(model, "video-edit")
+}
+
+func isVideoMediaURL(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(lower, "data:video/") ||
+		strings.Contains(lower, ".mp4") ||
+		strings.Contains(lower, ".mov") ||
+		strings.Contains(lower, ".webm") ||
+		strings.Contains(lower, ".avi")
 }
 
 func firstNonEmpty(values ...string) string {
@@ -372,10 +460,140 @@ func normalizeWan27I2VInput(aliReq *AliVideoRequest, req relaycommon.TaskSubmitR
 	return nil
 }
 
+func (a *TaskAdaptor) convertHappyHorseRequest(upstreamModel string, req relaycommon.TaskSubmitReq) (*AliVideoRequest, error) {
+	aliReq := &AliVideoRequest{
+		Model: upstreamModel,
+		Input: AliVideoInput{
+			Prompt: req.Prompt,
+		},
+		Parameters: &AliVideoParameters{
+			Watermark: false,
+		},
+	}
+
+	resolution := "1080P"
+	ratio := "16:9"
+	if trimmedSize := strings.TrimSpace(req.Size); trimmedSize != "" {
+		if strings.Contains(trimmedSize, ":") {
+			ratio = trimmedSize
+		} else if strings.Contains(trimmedSize, "*") || strings.Contains(trimmedSize, "x") || strings.Contains(trimmedSize, "X") {
+			normalized := strings.ReplaceAll(strings.ReplaceAll(trimmedSize, "x", "*"), "X", "*")
+			if res, err := sizeToResolution(normalized); err == nil {
+				resolution = res
+			}
+		} else {
+			normRes := strings.ToUpper(trimmedSize)
+			if !strings.HasSuffix(normRes, "P") {
+				normRes += "P"
+			}
+			resolution = normRes
+		}
+	}
+
+	if isHappyHorseT2V(upstreamModel) {
+		aliReq.Parameters.Resolution = resolution
+		aliReq.Parameters.Ratio = ratio
+	} else if isHappyHorseI2V(upstreamModel) {
+		firstImg := firstTaskImage(req)
+		if firstImg == "" {
+			return nil, fmt.Errorf("%s requires image input", upstreamModel)
+		}
+		aliReq.Input.Media = []AliVideoMedia{{Type: "first_frame", URL: firstImg}}
+		aliReq.Parameters.Resolution = resolution
+	} else if isHappyHorseR2V(upstreamModel) {
+		var refImages []string
+		for _, candidate := range append(append([]string{req.Image}, req.Images...), req.InputReference) {
+			if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+				refImages = append(refImages, trimmed)
+			}
+		}
+		if len(refImages) == 0 {
+			return nil, fmt.Errorf("%s requires 1-9 reference images", upstreamModel)
+		}
+		if len(refImages) > 9 {
+			refImages = refImages[:9]
+		}
+		for _, img := range refImages {
+			aliReq.Input.Media = append(aliReq.Input.Media, AliVideoMedia{Type: "reference_image", URL: img})
+		}
+		aliReq.Parameters.Resolution = resolution
+		aliReq.Parameters.Ratio = ratio
+	} else if isHappyHorseVideoEdit(upstreamModel) {
+		videoURL := strings.TrimSpace(req.InputReference)
+		var refImages []string
+		collectMedia := func(raw string) {
+			trimmed := strings.TrimSpace(raw)
+			if trimmed == "" {
+				return
+			}
+			if videoURL == "" && isVideoMediaURL(trimmed) {
+				videoURL = trimmed
+			} else {
+				refImages = append(refImages, trimmed)
+			}
+		}
+		collectMedia(req.Image)
+		for _, img := range req.Images {
+			collectMedia(img)
+		}
+		if videoURL != "" {
+			aliReq.Input.Media = append(aliReq.Input.Media, AliVideoMedia{Type: "video", URL: videoURL})
+		}
+		if len(refImages) > 5 {
+			refImages = refImages[:5]
+		}
+		for _, img := range refImages {
+			aliReq.Input.Media = append(aliReq.Input.Media, AliVideoMedia{Type: "reference_image", URL: img})
+		}
+		aliReq.Parameters.Resolution = resolution
+	}
+
+	if !isHappyHorseVideoEdit(upstreamModel) {
+		if req.Duration > 0 {
+			aliReq.Parameters.Duration = req.Duration
+		} else if req.Seconds != "" {
+			seconds, err := strconv.Atoi(req.Seconds)
+			if err != nil {
+				return nil, errors.Wrap(err, "convert seconds to int failed")
+			}
+			aliReq.Parameters.Duration = seconds
+		}
+		if aliReq.Parameters.Duration <= 0 {
+			aliReq.Parameters.Duration = 5
+		}
+	}
+
+	if req.Metadata != nil {
+		metadataBytes, err := common.Marshal(req.Metadata)
+		if err != nil {
+			return nil, errors.Wrap(err, "marshal metadata failed")
+		}
+		if err := common.Unmarshal(metadataBytes, aliReq); err != nil {
+			return nil, errors.Wrap(err, "unmarshal metadata failed")
+		}
+	}
+
+	if aliReq.Model != upstreamModel {
+		return nil, errors.New("can't change model with metadata")
+	}
+	if aliReq.Parameters.Ratio == "" && aliReq.Parameters.AspectRatio != "" {
+		aliReq.Parameters.Ratio = aliReq.Parameters.AspectRatio
+	}
+	aliReq.Parameters.AspectRatio = ""
+
+	if isHappyHorseVideoEdit(upstreamModel) && len(aliReq.Input.Media) == 0 {
+		return nil, fmt.Errorf("%s requires source video input", upstreamModel)
+	}
+	return aliReq, nil
+}
+
 func (a *TaskAdaptor) convertToAliRequest(info *relaycommon.RelayInfo, req relaycommon.TaskSubmitReq) (*AliVideoRequest, error) {
 	upstreamModel := req.Model
 	if info.IsModelMapped {
 		upstreamModel = info.UpstreamModelName
+	}
+	if isHappyHorseModel(upstreamModel) {
+		return a.convertHappyHorseRequest(upstreamModel, req)
 	}
 	aliReq := &AliVideoRequest{
 		Model: upstreamModel,
