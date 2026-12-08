@@ -54,16 +54,19 @@ type AliVideoInput struct {
 
 // AliVideoParameters 视频参数
 type AliVideoParameters struct {
-	Resolution   string `json:"resolution,omitempty"`    // 分辨率: 480P/720P/1080P（图生视频、首尾帧生视频）
-	Ratio        string `json:"ratio,omitempty"`         // 宽高比: 16:9/9:16/1:1等 (HappyHorse)
-	AspectRatio  string `json:"aspect_ratio,omitempty"`  // 兼容别名
-	Size         string `json:"size,omitempty"`          // 尺寸: 如 "832*480"（文生视频）
-	Duration     int    `json:"duration,omitempty"`      // 时长: 3-15秒
-	AudioSetting string `json:"audio_setting,omitempty"` // 音频控制: origin / auto (happyhorse-video-edit)
-	PromptExtend bool   `json:"prompt_extend,omitempty"` // 是否开启prompt智能改写
-	Watermark    bool   `json:"watermark,omitempty"`     // 是否添加水印
-	Audio        *bool  `json:"audio,omitempty"`         // 是否添加音频（wan2.5）
-	Seed         int    `json:"seed,omitempty"`          // 随机数种子
+	ReferenceTaskType string `json:"reference_task_type,omitempty"` // 任务类型: auto/reference/edit/extend (HappyWan)
+	Resolution        string `json:"resolution,omitempty"`          // 分辨率: 480P/720P/1080P（图生视频、首尾帧生视频）
+	Ratio             string `json:"ratio,omitempty"`               // 宽高比: 16:9/9:16/1:1等 (HappyHorse/HappyWan)
+	AspectRatio       string `json:"aspect_ratio,omitempty"`        // 兼容别名
+	Size              string `json:"size,omitempty"`                // 尺寸: 如 "832*480"（文生视频）
+	Duration          int    `json:"duration,omitempty"`            // 时长: 3-15秒 / HappyWan [2,45]或-1
+	AudioSetting      string `json:"audio_setting,omitempty"`       // 音频控制: origin / auto (happyhorse-video-edit)
+	PromptExtend      bool   `json:"prompt_extend,omitempty"`       // 是否开启prompt智能改写
+	Watermark         bool   `json:"watermark,omitempty"`           // 是否添加水印
+	Audio             *bool  `json:"audio,omitempty"`               // 是否添加音频（wan2.5/HappyWan）
+	ReturnLastFrame   *bool  `json:"return_last_frame,omitempty"`   // 是否返回尾帧图像（HappyWan）
+	OutputFormat      string `json:"output_format,omitempty"`       // 输出视频格式: mp4/mov（HappyWan）
+	Seed              int    `json:"seed,omitempty"`                // 随机数种子
 }
 
 // AliVideoResponse 阿里通义万相响应
@@ -85,15 +88,21 @@ type AliVideoOutput struct {
 	OrigPrompt    string `json:"orig_prompt,omitempty"`
 	ActualPrompt  string `json:"actual_prompt,omitempty"`
 	VideoURL      string `json:"video_url,omitempty"`
+	LastFrameURL  string `json:"last_frame_url,omitempty"`
 	Code          string `json:"code,omitempty"`
 	Message       string `json:"message,omitempty"`
 }
 
 // AliUsage 使用统计
 type AliUsage struct {
-	Duration   dto.IntValue `json:"duration,omitempty"`
-	VideoCount dto.IntValue `json:"video_count,omitempty"`
-	SR         dto.IntValue `json:"SR,omitempty"`
+	Duration            float64      `json:"duration,omitempty"`
+	InputVideoDuration  float64      `json:"input_video_duration,omitempty"`
+	OutputVideoDuration float64      `json:"output_video_duration,omitempty"`
+	VideoCount          dto.IntValue `json:"video_count,omitempty"`
+	FPS                 dto.IntValue `json:"fps,omitempty"`
+	SR                  dto.IntValue `json:"SR,omitempty"`
+	Ratio               string       `json:"ratio,omitempty"`
+	OutputFormat        string       `json:"output_format,omitempty"`
 }
 
 type AliMetadata struct {
@@ -102,21 +111,24 @@ type AliMetadata struct {
 	ImgURL         string          `json:"img_url,omitempty"`         // 图片URL（图生视频）
 	FirstFrameURL  string          `json:"first_frame_url,omitempty"` // 首帧图片URL（首尾帧生视频）
 	LastFrameURL   string          `json:"last_frame_url,omitempty"`  // 尾帧图片URL（首尾帧生视频）
-	Media          []AliVideoMedia `json:"media,omitempty"`           // 媒体列表（wan2.7-i2v新协议）
+	Media          []AliVideoMedia `json:"media,omitempty"`           // 媒体列表（wan2.7-i2v/HappyWan新协议）
 	NegativePrompt string          `json:"negative_prompt,omitempty"` // 反向提示词
 	Template       string          `json:"template,omitempty"`        // 视频特效模板
 
 	// Parameters 相关
-	Resolution   *string `json:"resolution,omitempty"`    // 分辨率: 480P/720P/1080P
-	Ratio        *string `json:"ratio,omitempty"`         // 宽高比
-	AspectRatio  *string `json:"aspect_ratio,omitempty"`  // 兼容别名
-	Size         *string `json:"size,omitempty"`          // 尺寸: 如 "832*480"
-	Duration     *int    `json:"duration,omitempty"`      // 时长
-	AudioSetting *string `json:"audio_setting,omitempty"` // 音频控制
-	PromptExtend *bool   `json:"prompt_extend,omitempty"` // 是否开启prompt智能改写
-	Watermark    *bool   `json:"watermark,omitempty"`     // 是否添加水印
-	Audio        *bool   `json:"audio,omitempty"`         // 是否添加音频
-	Seed         *int    `json:"seed,omitempty"`          // 随机数种子
+	ReferenceTaskType *string `json:"reference_task_type,omitempty"` // 任务类型: auto/reference/edit/extend
+	Resolution        *string `json:"resolution,omitempty"`          // 分辨率: 480P/720P/1080P
+	Ratio             *string `json:"ratio,omitempty"`               // 宽高比
+	AspectRatio       *string `json:"aspect_ratio,omitempty"`        // 兼容别名
+	Size              *string `json:"size,omitempty"`                // 尺寸: 如 "832*480"
+	Duration          *int    `json:"duration,omitempty"`            // 时长
+	AudioSetting      *string `json:"audio_setting,omitempty"`       // 音频控制
+	PromptExtend      *bool   `json:"prompt_extend,omitempty"`       // 是否开启prompt智能改写
+	Watermark         *bool   `json:"watermark,omitempty"`           // 是否添加水印
+	Audio             *bool   `json:"audio,omitempty"`               // 是否添加音频
+	ReturnLastFrame   *bool   `json:"return_last_frame,omitempty"`   // 是否返回尾帧图像
+	OutputFormat      *string `json:"output_format,omitempty"`       // 输出视频格式: mp4/mov
+	Seed              *int    `json:"seed,omitempty"`                // 随机数种子
 }
 
 // ============================
@@ -148,7 +160,17 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) (taskErr *taskdto.TaskError) {
-	// ValidateMultipartDirect 负责解析并将原始 TaskSubmitReq 存入 context
+	var req relaycommon.TaskSubmitReq
+	if err := common.UnmarshalBodyReusable(c, &req); err == nil {
+		targetModel := req.Model
+		if info != nil && info.IsModelMapped && info.UpstreamModelName != "" {
+			targetModel = info.UpstreamModelName
+		}
+		if isHappyWanModel(targetModel) {
+			return a.validateHappyWanSubmit(c, info, req, targetModel)
+		}
+	}
+	// 其余模型沿用 ValidateMultipartDirect 负责解析并将原始 TaskSubmitReq 存入 context
 	return relaycommon.ValidateMultipartDirect(c, info)
 }
 
@@ -188,6 +210,12 @@ var (
 		"832*480",
 		"480*832",
 		"624*624",
+		"854*480",
+		"752*560",
+		"640*640",
+		"560*752",
+		"480*854",
+		"992*432",
 	}
 	size720p = []string{
 		"1280*720",
@@ -195,6 +223,9 @@ var (
 		"960*960",
 		"1088*832",
 		"832*1088",
+		"1112*834",
+		"834*1112",
+		"1470*630",
 	}
 	size1080p = []string{
 		"1920*1080",
@@ -202,6 +233,9 @@ var (
 		"1440*1440",
 		"1632*1248",
 		"1248*1632",
+		"1664*1248",
+		"1248*1664",
+		"2206*946",
 	}
 )
 
@@ -219,6 +253,17 @@ func sizeToResolution(size string) (string, error) {
 func ProcessAliOtherRatios(aliReq *AliVideoRequest) (map[string]float64, error) {
 	otherRatios := make(map[string]float64)
 	aliRatios := map[string]map[string]float64{
+		// HappyWan (480P 输出基准：happywan=0.30, happywan-prime=0.45)
+		"happywan": {
+			"480P":  1,
+			"720P":  0.6 / 0.3,
+			"1080P": 1.2 / 0.3,
+		},
+		"happywan-prime": {
+			"480P":  1,
+			"720P":  0.9 / 0.45,
+			"1080P": 1.8 / 0.45,
+		},
 		// 万相 3.0 (480P 基准：wan3.0-video=0.30, 720P=0.60, 1080P=1.20；wan3.0-video-prime=0.45, 720P=0.90, 1080P=1.80)
 		"wan3.0-video": {
 			"480P":  1,
@@ -699,6 +744,9 @@ func (a *TaskAdaptor) convertToAliRequest(info *relaycommon.RelayInfo, req relay
 	if isHappyHorseModel(upstreamModel) {
 		return a.convertHappyHorseRequest(upstreamModel, req)
 	}
+	if isHappyWanModel(upstreamModel) {
+		return a.convertHappyWanRequest(upstreamModel, req)
+	}
 	if isWan30(upstreamModel) {
 		return a.convertWan30Request(upstreamModel, req)
 	}
@@ -808,12 +856,18 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 
 	// metadata can override Duration past standard request validation;
 	// guard against <= 0 (e.g. duration=-1 smart duration or omitted video-edit duration) and cap max.
-	billingSeconds := aliReq.Parameters.Duration
-	if billingSeconds <= 0 {
-		billingSeconds = 5
+	var preSeconds float64
+	if isHappyWanModel(aliReq.Model) {
+		preSeconds = estimateHappyWanPreConsumeSeconds(aliReq)
+	} else {
+		billingSeconds := aliReq.Parameters.Duration
+		if billingSeconds <= 0 {
+			billingSeconds = 5
+		}
+		preSeconds = float64(min(billingSeconds, relaycommon.MaxTaskDurationSeconds))
 	}
 	otherRatios := map[string]float64{
-		"seconds": float64(min(billingSeconds, relaycommon.MaxTaskDurationSeconds)),
+		"seconds": preSeconds,
 	}
 	ratios, err := ProcessAliOtherRatios(aliReq)
 	if err != nil {
@@ -958,6 +1012,9 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 
 	// 设置视频URL（核心字段）
 	openAIResp.SetMetadata("url", aliResp.Output.VideoURL)
+	if aliResp.Output.LastFrameURL != "" {
+		openAIResp.SetMetadata("last_frame_url", aliResp.Output.LastFrameURL)
+	}
 
 	// 错误处理
 	if aliResp.Code != "" {

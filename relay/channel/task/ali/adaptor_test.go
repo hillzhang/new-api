@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/require"
 )
@@ -343,4 +344,147 @@ func TestTaskAliWan30ConversionAndBilling(t *testing.T) {
 	ratios720, err := ProcessAliOtherRatios(reqPrime)
 	require.NoError(t, err)
 	require.InDelta(t, 2.0, ratios720["resolution-720P"], 1e-6)
+}
+
+func TestTaskAliHappyWanConversionAndBilling(t *testing.T) {
+	adaptor := &TaskAdaptor{}
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}}
+
+	// 1. happywan multimodal + 45s + 720P (2x) + no prompt_extend
+	reqStd, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model:          "happywan",
+		Prompt:         "图1中的人在视频1的场景中行走",
+		Image:          "https://example.com/char.png",
+		InputReference: "https://example.com/bg.mp4",
+		Images:         []string{"https://example.com/bgm.mp3"},
+		Size:           "720P",
+		Duration:       45,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "auto", reqStd.Parameters.ReferenceTaskType)
+	require.Equal(t, "720P", reqStd.Parameters.Resolution)
+	require.Equal(t, "adaptive", reqStd.Parameters.Ratio)
+	require.Equal(t, 45, reqStd.Parameters.Duration)
+	require.False(t, reqStd.Parameters.PromptExtend)
+	require.Equal(t, []AliVideoMedia{
+		{Type: "reference_image", URL: "https://example.com/char.png"},
+		{Type: "reference_audio", URL: "https://example.com/bgm.mp3"},
+		{Type: "reference_video", URL: "https://example.com/bg.mp4"},
+	}, reqStd.Input.Media)
+	ratiosStd, err := ProcessAliOtherRatios(reqStd)
+	require.NoError(t, err)
+	require.InDelta(t, 2.0, ratiosStd["resolution-720P"], 1e-6)
+
+	// 2. happywan-prime defaults (1080P, duration=-1) + edit mode forces ratio=adaptive, duration=-1
+	reqEdit, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model:          "happywan-prime",
+		Prompt:         "把视频改成水墨风",
+		InputReference: "https://example.com/src.mp4",
+		Size:           "16:9",
+		Seconds:        "10",
+		Metadata: map[string]any{
+			"parameters": map[string]any{
+				"reference_task_type": "edit",
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "edit", reqEdit.Parameters.ReferenceTaskType)
+	require.Equal(t, "1080P", reqEdit.Parameters.Resolution)
+	require.Equal(t, "adaptive", reqEdit.Parameters.Ratio)
+	require.Equal(t, -1, reqEdit.Parameters.Duration)
+
+	// 3. Reject mixing first_frame and reference_image
+	_, err = adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+		Model: "happywan",
+		Metadata: map[string]any{
+			"input": map[string]any{
+				"prompt": "mix test",
+				"media": []map[string]string{
+					{"type": "first_frame", "url": "https://example.com/a.png"},
+					{"type": "reference_image", "url": "https://example.com/b.png"},
+				},
+			},
+		},
+	})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "cannot be mixed")
+
+	// 4. AdjustBillingOnComplete: happywan (1:1 input+output, non-integer float edit duration)
+	// Pre-consumed: 5s at 1080P (4x) = 6000 quota. Actual: input=3.2s + output=4.8s = 8.0s at 720P (2x).
+	// Expected: 6000 * (8.0 / 5.0) * (2.0 / 4.0) = 4800
+	stdTaskData, err := common.Marshal(AliVideoResponse{
+		Output: AliVideoOutput{TaskStatus: "SUCCEEDED", VideoURL: "https://example.com/out.mp4"},
+		Usage: &AliUsage{
+			Duration:            8.0,
+			InputVideoDuration:  3.2,
+			OutputVideoDuration: 4.8,
+			SR:                  720,
+		},
+	})
+	require.NoError(t, err)
+	stdTask := &model.Task{
+		Quota: 6000,
+		Data:  stdTaskData,
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				OtherRatios: map[string]float64{
+					"seconds":          5,
+					"resolution-1080P": 4,
+				},
+			},
+		},
+	}
+	stdTask.Properties.UpstreamModelName = "happywan"
+	require.Equal(t, 4800, adaptor.AdjustBillingOnComplete(stdTask, nil))
+
+	// 5. AdjustBillingOnComplete: happywan-prime (input 0.6x + output 1.0x)
+	// Pre-consumed: 5s at 720P (2x) = 4500 quota. Actual: input=5.0s (0.6x -> 3.0s eq) + output=6.0s = 9.0s eq at 720P.
+	// Expected: 4500 * (9.0 / 5.0) = 8100
+	primeTaskData, err := common.Marshal(AliVideoResponse{
+		Output: AliVideoOutput{TaskStatus: "SUCCEEDED", VideoURL: "https://example.com/out2.mp4"},
+		Usage: &AliUsage{
+			Duration:            11.0,
+			InputVideoDuration:  5.0,
+			OutputVideoDuration: 6.0,
+			SR:                  720,
+		},
+	})
+	require.NoError(t, err)
+	primeTask := &model.Task{
+		Quota: 4500,
+		Data:  primeTaskData,
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				OtherRatios: map[string]float64{
+					"seconds":         5,
+					"resolution-720P": 2,
+				},
+			},
+		},
+	}
+	primeTask.Properties.UpstreamModelName = "happywan-prime"
+	require.Equal(t, 8100, adaptor.AdjustBillingOnComplete(primeTask, nil))
+
+	// 6. estimateHappyWanPreConsumeSeconds: reference_video adds +10s (standard) / +6s (prime)
+	require.InDelta(t, 55.0, estimateHappyWanPreConsumeSeconds(reqStd), 1e-6)  // 45 + 10
+	require.InDelta(t, 11.0, estimateHappyWanPreConsumeSeconds(reqEdit), 1e-6) // default 5 + 6
+
+	// 7. HappyWan pixel sizes from official table map cleanly to 480P / 720P / 1080P
+	for sizeStr, wantRes := range map[string]string{
+		"854*480":   "480P",
+		"992*432":   "480P",
+		"1112*834":  "720P",
+		"1470*630":  "720P",
+		"1664*1248": "1080P",
+		"2206*946":  "1080P",
+	} {
+		r, err := adaptor.convertToAliRequest(info, relaycommon.TaskSubmitReq{
+			Model:  "happywan",
+			Prompt: "pixel size test",
+			Size:   sizeStr,
+		})
+		require.NoError(t, err)
+		require.Equal(t, wantRes, r.Parameters.Resolution)
+	}
 }

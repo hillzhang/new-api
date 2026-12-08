@@ -1,6 +1,8 @@
 package ali
 
 var ModelList = []string{
+	"happywan",           // HappyWan 全能参考视频生成（标准版）
+	"happywan-prime",     // HappyWan 全能参考视频生成（优速版）
 	"wan3.0-video",       // 万相3.0全能视频生成
 	"wan3.0-video-prime", // 万相3.0全能视频生成Prime
 	"wan2.7-i2v",         // 万相2.7图生视频（新input.media协议）

@@ -341,6 +341,9 @@ var defaultModelPrice = map[string]float64{
 	"happyhorse-1.0-r2v-20260618":         0.90, // 720P: 0.90 元/秒, 1080P: 1.60 元/秒
 	"happyhorse-1.0-video-edit":           0.90, // 720P: 0.90 元/秒, 1080P: 1.60 元/秒
 	"happyhorse-1.0-video-edit-20260618":  0.90, // 720P: 0.90 元/秒, 1080P: 1.60 元/秒
+	// HappyWan Video (480P 输出基准：happywan=0.30, happywan-prime=0.45 元/秒)
+	"happywan":       0.30, // 480P: 0.30, 720P: 0.60, 1080P: 1.20 元/秒 (输入视频 1:1 同价)
+	"happywan-prime": 0.45, // 480P: 0.45, 720P: 0.90, 1080P: 1.80 元/秒 (输入视频 0.6x)
 }
 
 var defaultAudioRatio = map[string]float64{
