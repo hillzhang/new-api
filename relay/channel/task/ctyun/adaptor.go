@@ -56,18 +56,22 @@ type CtyunVideoInput struct {
 
 // CtyunVideoParameters 视频参数
 type CtyunVideoParameters struct {
-	Resolution   string `json:"resolution,omitempty"`    // 分辨率: 480P/720P/1080P
-	Ratio        string `json:"ratio,omitempty"`         // 宽高比: 16:9/9:16/1:1等 (HappyHorse)
-	Size         string `json:"size,omitempty"`          // 尺寸: 如 "1920*1080"
-	Duration     int    `json:"duration,omitempty"`      // 时长: 2-15秒
-	Mode         string `json:"mode,omitempty"`          // 服务模式: wan-std / wan-pro (animate-mix)
-	ShotType     string `json:"shot_type,omitempty"`     // 镜头类型: single / multi (wan2.6-r2v)
-	AudioSetting string `json:"audio_setting,omitempty"` // 音频控制: origin / auto (happyhorse-video-edit)
-	CheckImage   *bool  `json:"check_image,omitempty"`   // 是否进行图像检测 (animate-mix)
-	PromptExtend bool   `json:"prompt_extend,omitempty"` // 是否开启prompt智能改写
-	Watermark    bool   `json:"watermark,omitempty"`     // 是否添加水印
-	Audio        *bool  `json:"audio,omitempty"`         // 是否生成有声视频
-	Seed         int    `json:"seed,omitempty"`          // 随机数种子
+	ReferenceTaskType string `json:"reference_task_type,omitempty"` // 参考任务类型: auto / reference / edit / extend (HappyWan)
+	Resolution        string `json:"resolution,omitempty"`          // 分辨率: 480P/720P/1080P
+	Ratio             string `json:"ratio,omitempty"`               // 宽高比: adaptive/16:9/9:16/1:1等 (HappyWan/HappyHorse)
+	AspectRatio       string `json:"aspect_ratio,omitempty"`        // 兼容别名，HappyWan 内部转为 ratio 后清空
+	Size              string `json:"size,omitempty"`                // 尺寸: 如 "1920*1080"
+	Duration          int    `json:"duration,omitempty"`            // 时长: 2-15秒 (HappyWan支持2-45秒)
+	Mode              string `json:"mode,omitempty"`                // 服务模式: wan-std / wan-pro (animate-mix)
+	ShotType          string `json:"shot_type,omitempty"`           // 镜头类型: single / multi (wan2.6-r2v)
+	AudioSetting      string `json:"audio_setting,omitempty"`       // 音频控制: origin / auto (happyhorse-video-edit)
+	CheckImage        *bool  `json:"check_image,omitempty"`         // 是否进行图像检测 (animate-mix)
+	PromptExtend      bool   `json:"prompt_extend,omitempty"`       // 是否开启prompt智能改写
+	Watermark         bool   `json:"watermark,omitempty"`           // 是否添加水印
+	Audio             *bool  `json:"audio,omitempty"`               // 是否生成有声视频
+	ReturnLastFrame   *bool  `json:"return_last_frame,omitempty"`   // 是否返回尾帧图像 (按需透传)
+	OutputFormat      string `json:"output_format,omitempty"`       // 输出视频格式: mp4/mov (按需透传)
+	Seed              int    `json:"seed,omitempty"`                // 随机数种子
 }
 
 // CtyunVideoResponse 天翼云视频响应
@@ -96,6 +100,7 @@ type CtyunVideoOutput struct {
 	OrigPrompt    string `json:"orig_prompt,omitempty"`
 	ActualPrompt  string `json:"actual_prompt,omitempty"`
 	VideoURL      string `json:"video_url,omitempty"`
+	LastFrameURL  string `json:"last_frame_url,omitempty"`
 	Results       *struct {
 		VideoURL string `json:"video_url,omitempty"`
 	} `json:"results,omitempty"`
@@ -115,9 +120,9 @@ func (o CtyunVideoOutput) GetVideoURL() string {
 
 // CtyunUsage 使用统计
 type CtyunUsage struct {
-	Duration            dto.IntValue `json:"duration,omitempty"`
-	InputVideoDuration  dto.IntValue `json:"input_video_duration,omitempty"`
-	OutputVideoDuration dto.IntValue `json:"output_video_duration,omitempty"`
+	Duration            float64      `json:"duration,omitempty"`
+	InputVideoDuration  float64      `json:"input_video_duration,omitempty"`
+	OutputVideoDuration float64      `json:"output_video_duration,omitempty"`
 	VideoCount          dto.IntValue `json:"video_count,omitempty"`
 	SR                  dto.IntValue `json:"SR,omitempty"`
 	Ratio               string       `json:"ratio,omitempty"`
@@ -344,6 +349,16 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *taskdto.TaskError {
+	var req relaycommon.TaskSubmitReq
+	if err := common.UnmarshalBodyReusable(c, &req); err == nil {
+		targetModel := req.Model
+		if info != nil && info.IsModelMapped && info.UpstreamModelName != "" {
+			targetModel = info.UpstreamModelName
+		}
+		if isHappyWanModel(targetModel) {
+			return a.validateHappyWanSubmit(c, info, req, targetModel)
+		}
+	}
 	return relaycommon.ValidateMultipartDirect(c, info)
 }
 
@@ -384,6 +399,10 @@ func (a *TaskAdaptor) convertToCtyunRequest(info *relaycommon.RelayInfo, req rel
 	upstreamModel := req.Model
 	if info != nil && info.IsModelMapped {
 		upstreamModel = info.UpstreamModelName
+	}
+
+	if isHappyWanModel(upstreamModel) {
+		return a.convertHappyWanRequest(upstreamModel, req)
 	}
 
 	ctyunReq := &CtyunVideoRequest{
@@ -641,6 +660,13 @@ func ProcessCtyunOtherRatios(ctyunReq *CtyunVideoRequest) (map[string]float64, e
 	// 1.1 系列 1080P: 1.2 / 0.9 ≈ 1.3333
 	// 1.0 系列 1080P: 1.6 / 0.9 ≈ 1.7778
 	ctyunRatios := map[string]map[string]float64{
+		// HappyWan 全能参考（480P 基准 1.0）
+		"happywan": {
+			"480P":  1,
+			"720P":  2,
+			"1080P": 4,
+		},
+
 		// HappyHorse 1.1
 		"happyhorse-1.1-t2v": {
 			"480P":  1,
@@ -827,8 +853,12 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		return nil
 	}
 
+	seconds := float64(min(ctyunReq.Parameters.Duration, relaycommon.MaxTaskDurationSeconds))
+	if isHappyWanModel(ctyunReq.Model) {
+		seconds = estimateHappyWanPreConsumeSeconds(ctyunReq)
+	}
 	otherRatios := map[string]float64{
-		"seconds": float64(min(ctyunReq.Parameters.Duration, relaycommon.MaxTaskDurationSeconds)),
+		"seconds": seconds,
 	}
 
 	ratios, err := ProcessCtyunOtherRatios(ctyunReq)
@@ -970,6 +1000,9 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	openAIResp.CompletedAt = task.UpdatedAt
 
 	openAIResp.SetMetadata("url", ctyunResp.Output.GetVideoURL())
+	if ctyunResp.Output.LastFrameURL != "" {
+		openAIResp.SetMetadata("last_frame_url", ctyunResp.Output.LastFrameURL)
+	}
 
 	if ctyunResp.Code != "" {
 		openAIResp.Error = &dto.OpenAIVideoError{

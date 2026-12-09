@@ -1,6 +1,9 @@
 package ctyun
 
 var ModelList = []string{
+	// HappyWan 全能参考系列
+	"happywan",
+
 	// HappyHorse 系列
 	"happyhorse-1.1-t2v",
 	"happyhorse-1.0-t2v",
