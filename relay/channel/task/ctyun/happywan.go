@@ -242,10 +242,10 @@ func estimateHappyWanPreConsumeSeconds(ctyunReq *CtyunVideoRequest) float64 {
 	return math.Min(outSec, float64(relaycommon.MaxTaskDurationSeconds))
 }
 
-// AdjustBillingOnComplete 在 HappyWan 异步任务完成时，依据天翼云返回的 usage
+// adjustHappyWanBillingOnComplete 在 HappyWan 异步任务完成时，依据天翼云返回的 usage
 // （实际计费时长 duration 或 input_video_duration+output_video_duration 与输出分辨率 SR）
 // 对预扣额度进行精确多退少补；其余模型返回 0 保持预扣不变。
-func (a *TaskAdaptor) AdjustBillingOnComplete(task *model.Task, _ *relaycommon.TaskInfo) int {
+func (a *TaskAdaptor) adjustHappyWanBillingOnComplete(task *model.Task, _ *relaycommon.TaskInfo) int {
 	if task == nil || task.Quota <= 0 || len(task.Data) == 0 {
 		return 0
 	}

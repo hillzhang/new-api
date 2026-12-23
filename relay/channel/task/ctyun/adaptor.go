@@ -355,6 +355,9 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		if info != nil && info.IsModelMapped && info.UpstreamModelName != "" {
 			targetModel = info.UpstreamModelName
 		}
+		if isMiniMaxH3Model(targetModel) {
+			return a.validateCtyunH3Submit(c, info)
+		}
 		if isHappyWanModel(targetModel) {
 			return a.validateHappyWanSubmit(c, info, req, targetModel)
 		}
@@ -363,6 +366,9 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 }
 
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
+	if info != nil && (isMiniMaxH3Model(info.UpstreamModelName) || isMiniMaxH3Model(info.OriginModelName)) {
+		return fmt.Sprintf("%s%s", a.baseURL, ctyunH3SubmitEndpoint), nil
+	}
 	if info != nil && (isWanAnimateMix(info.UpstreamModelName) || isWanAnimateMix(info.OriginModelName)) {
 		return fmt.Sprintf("%s/v1/services/aigc/image2video/video-synthesis", a.baseURL), nil
 	}
@@ -372,7 +378,9 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
 	req.Header.Set("Authorization", "Bearer "+a.apiKey)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-DashScope-Async", "enable") // 天翼云同样需要此异步Header
+	if info == nil || (!isMiniMaxH3Model(info.UpstreamModelName) && !isMiniMaxH3Model(info.OriginModelName)) {
+		req.Header.Set("X-DashScope-Async", "enable") // 天翼云 DashScope 协议需要此异步Header
+	}
 	return nil
 }
 
@@ -380,6 +388,23 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	taskReq, err := relaycommon.GetTaskRequest(c)
 	if err != nil {
 		return nil, errors.Wrap(err, "get_task_request_failed")
+	}
+
+	upstreamModel := taskReq.Model
+	if info != nil && info.IsModelMapped && info.UpstreamModelName != "" {
+		upstreamModel = info.UpstreamModelName
+	}
+	if isMiniMaxH3Model(upstreamModel) {
+		h3Req, err := a.convertToCtyunH3Request(info, taskReq)
+		if err != nil {
+			return nil, errors.Wrap(err, "convert_to_ctyun_h3_request_failed")
+		}
+		logger.LogJson(c, "ctyun minimax h3 video request body", h3Req)
+		bodyBytes, err := common.Marshal(h3Req)
+		if err != nil {
+			return nil, errors.Wrap(err, "marshal_ctyun_h3_request_failed")
+		}
+		return bytes.NewReader(bodyBytes), nil
 	}
 
 	ctyunReq, err := a.convertToCtyunRequest(info, taskReq)
@@ -848,6 +873,14 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		return nil
 	}
 
+	upstreamModel := taskReq.Model
+	if info != nil && info.IsModelMapped && info.UpstreamModelName != "" {
+		upstreamModel = info.UpstreamModelName
+	}
+	if isMiniMaxH3Model(upstreamModel) {
+		return a.estimateCtyunH3Billing(info, taskReq)
+	}
+
 	ctyunReq, err := a.convertToCtyunRequest(info, taskReq)
 	if err != nil {
 		return nil
@@ -882,6 +915,10 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return
 	}
 	_ = resp.Body.Close()
+
+	if info != nil && (isMiniMaxH3Model(info.UpstreamModelName) || isMiniMaxH3Model(info.OriginModelName)) {
+		return handleCtyunH3SubmitResponse(c, resp, info, responseBody)
+	}
 
 	var ctyunResp CtyunVideoResponse
 	if err := common.Unmarshal(responseBody, &ctyunResp); err != nil {
@@ -918,14 +955,24 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 	return ctyunResp.Output.TaskID, responseBody, nil
 }
 
-func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy string) (*http.Response, error) {
+func buildFetchTaskURL(baseUrl string, body map[string]any) (string, error) {
 	taskID, ok := body["task_id"].(string)
 	if !ok {
-		return nil, fmt.Errorf("invalid task_id")
+		return "", fmt.Errorf("invalid task_id")
 	}
 
 	base := normalizeBaseURL(baseUrl)
-	uri := fmt.Sprintf("%s/v1/tasks/%s", base, taskID)
+	if modelName, ok := body["model"].(string); ok && isMiniMaxH3Model(modelName) {
+		return fmt.Sprintf("%s%s/%s", base, ctyunH3QueryEndpoint, taskID), nil
+	}
+	return fmt.Sprintf("%s/v1/tasks/%s", base, taskID), nil
+}
+
+func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy string) (*http.Response, error) {
+	uri, err := buildFetchTaskURL(baseUrl, body)
+	if err != nil {
+		return nil, err
+	}
 
 	req, err := http.NewRequest(http.MethodGet, uri, nil)
 	if err != nil {
@@ -950,6 +997,10 @@ func (a *TaskAdaptor) GetChannelName() string {
 }
 
 func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, error) {
+	if taskResult, ok := parseCtyunH3TaskResult(respBody); ok {
+		return taskResult, nil
+	}
+
 	var ctyunResp CtyunVideoResponse
 	if err := common.Unmarshal(respBody, &ctyunResp); err != nil {
 		return nil, errors.Wrap(err, "unmarshal task result failed")
@@ -986,6 +1037,10 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
+	if jsonData, ok, err := convertCtyunH3ToOpenAIVideo(task); ok {
+		return jsonData, err
+	}
+
 	var ctyunResp CtyunVideoResponse
 	if err := common.Unmarshal(task.Data, &ctyunResp); err != nil {
 		return nil, errors.Wrap(err, "unmarshal ctyun response failed")
@@ -1022,6 +1077,23 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	}
 
 	return common.Marshal(openAIResp)
+}
+
+func (a *TaskAdaptor) AdjustBillingOnComplete(task *model.Task, taskResult *relaycommon.TaskInfo) int {
+	if task == nil || task.Quota <= 0 || len(task.Data) == 0 {
+		return 0
+	}
+	modelName := strings.TrimSpace(task.Properties.UpstreamModelName)
+	if modelName == "" {
+		modelName = strings.TrimSpace(task.Properties.OriginModelName)
+	}
+	if isMiniMaxH3Model(modelName) {
+		return a.adjustCtyunH3BillingOnComplete(task)
+	}
+	if isHappyWanModel(modelName) {
+		return a.adjustHappyWanBillingOnComplete(task, taskResult)
+	}
+	return 0
 }
 
 func convertCtyunStatus(ctyunStatus string) string {

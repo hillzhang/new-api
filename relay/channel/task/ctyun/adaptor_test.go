@@ -1,6 +1,7 @@
 package ctyun
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -679,4 +680,213 @@ func TestCtyunHappyWanValidateSubmitAndBilling(t *testing.T) {
 		},
 	}
 	require.Equal(t, 0, adaptor.AdjustBillingOnComplete(nonHWTask, nil))
+}
+
+func TestCtyunMiniMaxH3BuildURLAndHeader(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+
+	adaptor := &TaskAdaptor{}
+	info := testRelayInfo()
+	info.OriginModelName = "MiniMax-H3"
+	info.UpstreamModelName = "MiniMax-H3"
+	adaptor.Init(info)
+
+	url, err := adaptor.BuildRequestURL(info)
+	require.NoError(t, err)
+	require.Equal(t, "https://ai.ctaigw.cn/v1/video_generation", url)
+
+	httpReq, err := http.NewRequest(http.MethodPost, url, nil)
+	require.NoError(t, err)
+	require.NoError(t, adaptor.BuildRequestHeader(c, httpReq, info))
+	require.Equal(t, "Bearer sk-test-ctyun-key", httpReq.Header.Get("Authorization"))
+	require.Equal(t, "application/json", httpReq.Header.Get("Content-Type"))
+	require.Empty(t, httpReq.Header.Get("X-DashScope-Async"))
+}
+
+func TestCtyunMiniMaxH3ConvertRequest(t *testing.T) {
+	adaptor := &TaskAdaptor{}
+	info := testRelayInfo()
+	info.OriginModelName = "MiniMax-H3"
+	info.UpstreamModelName = "MiniMax-H3"
+	adaptor.Init(info)
+
+	// 1. 纯文生视频：禁 adaptive，默认 16:9，2K 分辨率
+	t2vReq, err := adaptor.convertToCtyunH3Request(info, relaycommon.TaskSubmitReq{
+		Model:    "MiniMax-H3",
+		Prompt:   "复古70年代街头",
+		Size:     "2K",
+		Duration: 5,
+		Metadata: map[string]any{"ratio": "adaptive"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "MiniMax-H3", t2vReq.Model)
+	require.Equal(t, "2K", t2vReq.Resolution)
+	require.Equal(t, 5, t2vReq.Duration)
+	require.Equal(t, "16:9", t2vReq.Ratio)
+	require.Len(t, t2vReq.Content, 1)
+	require.Equal(t, "text", t2vReq.Content[0].Type)
+
+	// 2. 首尾帧图生视频：强制 adaptive
+	i2vReq, err := adaptor.convertToCtyunH3Request(info, relaycommon.TaskSubmitReq{
+		Model:    "MiniMax-H3",
+		Prompt:   "平滑转场",
+		Images:   []string{"https://example.com/first.png", "https://example.com/last.png"},
+		Duration: 6,
+		Metadata: map[string]any{"ratio": "9:16"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "adaptive", i2vReq.Ratio)
+	require.Equal(t, "768P", i2vReq.Resolution)
+	require.Len(t, i2vReq.Content, 3)
+	require.Equal(t, "first_frame", i2vReq.Content[1].Role)
+	require.Equal(t, "last_frame", i2vReq.Content[2].Role)
+
+	// 3. 多模态参考：图片 + 视频 + 音频，可显式指定比例
+	refReq, err := adaptor.convertToCtyunH3Request(info, relaycommon.TaskSubmitReq{
+		Model:  "MiniMax-H3",
+		Prompt: "参考角色和动作",
+		Metadata: map[string]any{
+			"reference_images": []string{"https://example.com/ref.png"},
+			"reference_video":  "https://example.com/ref.mp4",
+			"reference_audio":  "https://example.com/ref.mp3",
+			"ratio":            "9:16",
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "9:16", refReq.Ratio)
+	require.Len(t, refReq.Content, 4)
+	require.Equal(t, "reference_image", refReq.Content[1].Role)
+	require.Equal(t, "reference_video", refReq.Content[2].Role)
+	require.Equal(t, "reference_audio", refReq.Content[3].Role)
+}
+
+func TestCtyunMiniMaxH3FetchTaskRouting(t *testing.T) {
+	uri, err := buildFetchTaskURL("https://ai.ctaigw.cn/v1/", map[string]any{
+		"task_id": "124010985738629",
+		"model":   "MiniMax-H3",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "https://ai.ctaigw.cn/v1/query/video_generation/124010985738629", uri)
+
+	uri2, err := buildFetchTaskURL("https://ai.ctaigw.cn", map[string]any{
+		"task_id": "wan-task-1",
+		"model":   "wan3.0-video",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "https://ai.ctaigw.cn/v1/tasks/wan-task-1", uri2)
+}
+
+func TestCtyunMiniMaxH3ParseResultAndBilling(t *testing.T) {
+	adaptor := &TaskAdaptor{}
+	info := testRelayInfo()
+	info.OriginModelName = "MiniMax-H3"
+	info.UpstreamModelName = "MiniMax-H3"
+	adaptor.Init(info)
+
+	// 1. 解析视频任务成功响应
+	videoBody := []byte(`{
+		"task": {
+			"id": "124010985738629",
+			"model": "MiniMax-H3",
+			"status": "succeeded",
+			"content": {"url": "https://aaaa.ctyun.cn/xxx.mp4"},
+			"resolution": "2K",
+			"duration": 5,
+			"usage": {
+				"total_seconds": 8,
+				"input_seconds": 3,
+				"output_seconds": 5,
+				"input_image_count": 6,
+				"input_audio_seconds": 5
+			},
+			"task_type": "generation",
+			"modality": "video"
+		}
+	}`)
+	res, err := adaptor.ParseTaskResult(videoBody)
+	require.NoError(t, err)
+	require.Equal(t, model.TaskStatusSuccess, res.Status)
+	require.Equal(t, "https://aaaa.ctyun.cn/xxx.mp4", res.Url)
+
+	// 2. 解析 H3-Context-IR 响应
+	irBody := []byte(`{
+		"task": {
+			"id": "124010985738630",
+			"model": "MiniMax-H3",
+			"status": "succeeded",
+			"content": {"prompt": "enhanced prompt text"},
+			"usage": {"total_tokens": 9000, "prompt_tokens": 6000, "completion_tokens": 3000},
+			"task_type": "h3_context_ir",
+			"modality": "text"
+		}
+	}`)
+	irRes, err := adaptor.ParseTaskResult(irBody)
+	require.NoError(t, err)
+	require.Equal(t, model.TaskStatusSuccess, irRes.Status)
+	require.Equal(t, 9000, irRes.TotalTokens)
+
+	// 3. AdjustBillingOnComplete: 5s 2K (4.0元) + 3s 2K输入视频 (2.4元) + 1张超额图片 (0.2元) = 6.6元
+	// 预扣按 5s 768P (2.5元, quota=2500) -> 2500 * (6.6 / 2.5) = 6600
+	task := &model.Task{
+		Quota: 2500,
+		Data:  videoBody,
+		Properties: model.Properties{
+			OriginModelName:   "MiniMax-H3",
+			UpstreamModelName: "MiniMax-H3",
+		},
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				OtherRatios: map[string]float64{"seconds": 5},
+			},
+		},
+	}
+	require.Equal(t, 6600, adaptor.AdjustBillingOnComplete(task, nil))
+
+	// 4. H3-Context-IR 结算: 6000*0.0058/1000 + 3000*0.023/1000 = 0.0348 + 0.069 = 0.1038元
+	// 预扣按 5s 768P (2.5元, quota=2500) -> 2500 * (0.1038 / 2.5) = 103.8 -> 104
+	irTask := &model.Task{
+		Quota: 2500,
+		Data:  irBody,
+		Properties: model.Properties{
+			OriginModelName:   "MiniMax-H3",
+			UpstreamModelName: "MiniMax-H3",
+		},
+		PrivateData: model.TaskPrivateData{
+			BillingContext: &model.TaskBillingContext{
+				OtherRatios: map[string]float64{"seconds": 5},
+			},
+		},
+	}
+	require.Equal(t, 104, adaptor.AdjustBillingOnComplete(irTask, nil))
+}
+
+func TestCtyunMiniMaxH3NativeContentValidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	body := `{"model":"MiniMax-H3","content":[{"type":"text","text":"复古70年代街头"}],"resolution":"2K","duration":5,"ratio":"16:9"}`
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", bytes.NewBufferString(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	adaptor := &TaskAdaptor{}
+	info := testRelayInfo()
+	info.OriginModelName = "MiniMax-H3"
+	info.UpstreamModelName = "MiniMax-H3"
+	adaptor.Init(info)
+
+	taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+	require.Nil(t, taskErr)
+
+	taskReq, err := relaycommon.GetTaskRequest(c)
+	require.NoError(t, err)
+	h3Req, err := adaptor.convertToCtyunH3Request(info, taskReq)
+	require.NoError(t, err)
+	require.Equal(t, "MiniMax-H3", h3Req.Model)
+	require.Equal(t, "2K", h3Req.Resolution)
+	require.Equal(t, 5, h3Req.Duration)
+	require.Equal(t, "16:9", h3Req.Ratio)
+	require.Len(t, h3Req.Content, 1)
+	require.Equal(t, "复古70年代街头", h3Req.Content[0].Text)
 }

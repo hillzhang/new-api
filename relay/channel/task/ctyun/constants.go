@@ -1,6 +1,11 @@
 package ctyun
 
 var ModelList = []string{
+	// MiniMax H3 系列
+	"MiniMax-H3",
+	"MiniMax-H3-Max",
+	"MiniMax-H3-Regeneration",
+
 	// HappyWan 全能参考系列
 	"happywan",
 
