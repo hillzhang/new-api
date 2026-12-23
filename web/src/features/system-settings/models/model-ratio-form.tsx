@@ -80,6 +80,8 @@ type ModelJsonFieldName =
   | 'ImageRatio'
   | 'AudioRatio'
   | 'AudioCompletionRatio'
+  | 'BillingMode'
+  | 'BillingExpr'
 
 const modelJsonFields: Array<{
   name: ModelJsonFieldName
@@ -129,6 +131,18 @@ const modelJsonFields: Array<{
     name: 'AudioCompletionRatio',
     labelKey: 'Audio completion ratio',
     descriptionKey: 'Ratio applied to audio completions for streaming models.',
+  },
+  {
+    name: 'BillingMode',
+    labelKey: 'Billing Mode',
+    descriptionKey:
+      'JSON map of model → billing mode (e.g. "tiered_expr" for expression pricing).',
+  },
+  {
+    name: 'BillingExpr',
+    labelKey: 'Expression pricing',
+    descriptionKey:
+      'JSON map of model → billing expression string for tiered/rule pricing.',
   },
 ]
 

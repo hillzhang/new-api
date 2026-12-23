@@ -268,11 +268,22 @@ export type EvalResult = {
   error: string | null
 }
 
+function parseSimulatedParamValue(raw: string | undefined): unknown {
+  if (raw === undefined) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (trimmed === 'true') return true
+  if (trimmed === 'false') return false
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed)
+  return trimmed
+}
+
 export function evalExprLocally(
   exprStr: string,
   promptTokens: number,
   completionTokens: number,
-  extraTokenValues: ExtraTokenValues
+  extraTokenValues: ExtraTokenValues,
+  paramValues?: Record<string, string>
 ): EvalResult {
   try {
     if (!exprStr || !exprStr.trim()) {
@@ -288,16 +299,29 @@ export function evalExprLocally(
     const cacheCreate1hTokens = extraTokenValues.cacheCreate1hTokens || 0
     const len =
       promptTokens + cacheReadTokens + cacheCreateTokens + cacheCreate1hTokens
+    const now = new Date()
     const env: Record<string, unknown> = {
       p: promptTokens,
       c: completionTokens,
       len,
+      nil: null,
       tier: tierFn,
       max: Math.max,
       min: Math.min,
       abs: Math.abs,
       ceil: Math.ceil,
       floor: Math.floor,
+      param: (path: string) => parseSimulatedParamValue(paramValues?.[path]),
+      header: () => '',
+      has: (source: unknown, substr: unknown) =>
+        typeof source === 'string' && typeof substr === 'string'
+          ? source.includes(substr)
+          : false,
+      hour: () => now.getHours(),
+      minute: () => now.getMinutes(),
+      weekday: () => now.getDay(),
+      month: () => now.getMonth() + 1,
+      day: () => now.getDate(),
     }
     for (const field of ESTIMATOR_VARS) {
       env[field.var] = extraTokenValues[field.stateKey] || 0
@@ -314,10 +338,30 @@ export function evalExprLocally(
   }
 }
 
+export function getUsedExtraVars(exprStr: string): Set<string> {
+  const used = new Set<string>()
+  if (!exprStr) return used
+  for (const field of ESTIMATOR_VARS) {
+    if (new RegExp(`\\b${field.var}\\b`).test(exprStr)) {
+      used.add(field.var)
+    }
+  }
+  return used
+}
+
+export function extractExprParamPaths(exprStr: string): string[] {
+  if (!exprStr) return []
+  const seen = new Set<string>()
+  const re = /\bparam\(\s*(['"])([^'"]+)\1\s*\)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(exprStr)) !== null) {
+    if (m[2]) seen.add(m[2])
+  }
+  return Array.from(seen)
+}
+
 export function exprUsesExtraVars(exprStr: string): boolean {
-  if (!exprStr) return false
-  const varNames = ESTIMATOR_VARS.map((f) => f.var).join('|')
-  return new RegExp(`\\b(${varNames})\\b`).test(exprStr)
+  return getUsedExtraVars(exprStr).size > 0
 }
 
 export const ESTIMATOR_EXTRA_FIELDS = ESTIMATOR_VARS

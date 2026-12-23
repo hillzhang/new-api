@@ -92,9 +92,10 @@ import {
   type VisualTier,
   createDefaultVisualConfig,
   evalExprLocally,
-  exprUsesExtraVars,
+  extractExprParamPaths,
   generateExprFromVisualConfig,
   getTierCacheMode,
+  getUsedExtraVars,
   normalizeVisualConfig,
   normalizeVisualTier,
   tryParseVisualConfig,
@@ -113,10 +114,10 @@ const CONDITION_INPUT_OPTIONS: {
   value: TierConditionInput['var']
   labelKey: string
 }[] = [
-  { value: 'len', labelKey: 'Full input length' },
-  { value: 'p', labelKey: 'Billable input tokens' },
-  { value: 'c', labelKey: 'Billable output tokens' },
-]
+    { value: 'len', labelKey: 'Full input length' },
+    { value: 'p', labelKey: 'Billable input tokens' },
+    { value: 'c', labelKey: 'Billable output tokens' },
+  ]
 const OPS: TierConditionInput['op'][] = ['<', '<=', '>', '>=']
 
 type Preset = {
@@ -829,12 +830,12 @@ function VisualEditor({ visualConfig, onChange }: VisualEditorProps) {
       tiers: config.tiers.map((current, i) =>
         i === index
           ? {
-              ...current,
-              conditions: [
-                ...tier.conditions,
-                { var: nextVar, op: '<', value: 200000 },
-              ],
-            }
+            ...current,
+            conditions: [
+              ...tier.conditions,
+              { var: nextVar, op: '<', value: 200000 },
+            ],
+          }
           : current
       ),
     })
@@ -1372,15 +1373,27 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
     audioOutputTokens: 0,
   })
 
-  const usesExtras = useMemo(
-    () => exprUsesExtraVars(effectiveExpr),
+  const [paramValues, setParamValues] = useState<Record<string, string>>({})
+
+  const usedExtraVars = useMemo(
+    () => getUsedExtraVars(effectiveExpr),
+    [effectiveExpr]
+  )
+  const paramPaths = useMemo(
+    () => extractExprParamPaths(effectiveExpr),
     [effectiveExpr]
   )
 
   const result = useMemo(
     () =>
-      evalExprLocally(effectiveExpr, promptTokens, completionTokens, extras),
-    [effectiveExpr, promptTokens, completionTokens, extras]
+      evalExprLocally(
+        effectiveExpr,
+        promptTokens,
+        completionTokens,
+        extras,
+        paramValues
+      ),
+    [effectiveExpr, promptTokens, completionTokens, extras, paramValues]
   )
 
   return (
@@ -1411,13 +1424,12 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
           />
         </div>
       </div>
-      {usesExtras && (
+      {usedExtraVars.size > 0 && (
         <div className='grid grid-cols-2 gap-3'>
           {BILLING_EXTRA_VARS.map((variable) => {
-            // BILLING_EXTRA_VARS only contains pricing variables; they are
-            // guaranteed to have a non-null `field` (the `len` condition-only
-            // variable is filtered out). Narrow the type here for safety.
-            if (!variable.field) return null
+            if (!variable.field || !usedExtraVars.has(variable.var)) {
+              return null
+            }
             const stateKey = variable.field.replace(
               'Price',
               'Tokens'
@@ -1438,6 +1450,25 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
               </div>
             )
           })}
+        </div>
+      )}
+      {paramPaths.length > 0 && (
+        <div className='grid grid-cols-2 gap-3'>
+          {paramPaths.map((path) => (
+            <div key={path} className='space-y-1'>
+              <Label className='font-mono text-xs'>{`param("${path}")`}</Label>
+              <Input
+                value={paramValues[path] ?? ''}
+                placeholder='null'
+                onChange={(e) =>
+                  setParamValues((prev) => ({
+                    ...prev,
+                    [path]: e.target.value,
+                  }))
+                }
+              />
+            </div>
+          ))}
         </div>
       )}
       <div
@@ -1639,9 +1670,13 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
   onRequestRuleExprChange,
 }: TieredPricingEditorProps) {
   const { t } = useTranslation()
-  const [editorMode, setEditorMode] = useState<EditorMode>('visual')
+  const [editorMode, setEditorMode] = useState<EditorMode>(() =>
+    currentExpr && !tryParseVisualConfig(currentExpr) ? 'raw' : 'visual'
+  )
   const [visualConfig, setVisualConfig] = useState<VisualConfig | null>(() =>
-    tryParseVisualConfig(currentExpr)
+    currentExpr
+      ? tryParseVisualConfig(currentExpr)
+      : createDefaultVisualConfig()
   )
   const [rawExpr, setRawExpr] = useState(() =>
     combineBillingExpr(currentExpr || '', currentRequestRuleExpr || '')
@@ -1649,11 +1684,24 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
   const [requestRuleGroups, setRequestRuleGroups] = useState<
     RequestRuleGroup[]
   >(() => tryParseRequestRuleExpr(currentRequestRuleExpr) || [])
-  const initRef = useRef(false)
+  const lastEmittedExprRef = useRef<string | null>(null)
+  const lastEmittedRuleRef = useRef<string | null>(null)
 
   useEffect(() => {
-    if (initRef.current) return
-    initRef.current = true
+    const exprChangedExternally =
+      (currentExpr || '') !== (lastEmittedExprRef.current ?? '')
+    const ruleChangedExternally =
+      (currentRequestRuleExpr || '') !== (lastEmittedRuleRef.current ?? '')
+    if (
+      lastEmittedExprRef.current !== null &&
+      !exprChangedExternally &&
+      !ruleChangedExternally
+    ) {
+      return
+    }
+    lastEmittedExprRef.current = currentExpr || ''
+    lastEmittedRuleRef.current = currentRequestRuleExpr || ''
+
     const parsedConfig = tryParseVisualConfig(currentExpr)
     if (parsedConfig) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1664,16 +1712,13 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       setEditorMode('raw')
     } else {
       setVisualConfig(createDefaultVisualConfig())
+      setEditorMode('visual')
     }
     setRawExpr(
       combineBillingExpr(currentExpr || '', currentRequestRuleExpr || '')
     )
     setRequestRuleGroups(tryParseRequestRuleExpr(currentRequestRuleExpr) || [])
-  }, [currentExpr, currentRequestRuleExpr])
-
-  useEffect(() => {
-    initRef.current = false
-  }, [modelName])
+  }, [currentExpr, currentRequestRuleExpr, modelName])
 
   const canUseVisualRules = useMemo(() => {
     if (!currentRequestRuleExpr) return true
@@ -1682,14 +1727,16 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
 
   const effectiveExpr = useMemo(() => {
     if (editorMode === 'visual') {
+      if (!visualConfig) return currentExpr || ''
       return generateExprFromVisualConfig(visualConfig)
     }
     const { billingExpr } = splitBillingExprAndRequestRules(rawExpr)
     return billingExpr
-  }, [editorMode, visualConfig, rawExpr])
+  }, [editorMode, visualConfig, rawExpr, currentExpr])
 
   useEffect(() => {
     if (effectiveExpr !== currentExpr) {
+      lastEmittedExprRef.current = effectiveExpr
       onBillingExprChange(effectiveExpr)
     }
   }, [effectiveExpr, currentExpr, onBillingExprChange])
@@ -1698,6 +1745,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
     if (editorMode !== 'visual') return
     const ruleExpr = buildRequestRuleExpr(requestRuleGroups)
     if (ruleExpr !== currentRequestRuleExpr) {
+      lastEmittedRuleRef.current = ruleExpr
       onRequestRuleExprChange(ruleExpr)
     }
   }, [
@@ -1716,6 +1764,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       setRawExpr(value)
       const { requestRuleExpr: ruleStr } =
         splitBillingExprAndRequestRules(value)
+      lastEmittedRuleRef.current = ruleStr
       onRequestRuleExprChange(ruleStr)
     },
     [onRequestRuleExprChange]
