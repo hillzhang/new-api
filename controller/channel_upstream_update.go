@@ -423,6 +423,10 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		} else {
 			url = fmt.Sprintf("%s/v1/models", baseURL)
 		}
+	case constant.ChannelTypeCtyun:
+		trimmedBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+		trimmedBase = strings.TrimSuffix(trimmedBase, "/v1")
+		url = fmt.Sprintf("%s/v1/models", trimmedBase)
 	default:
 		url = fmt.Sprintf("%s/v1/models", baseURL)
 	}

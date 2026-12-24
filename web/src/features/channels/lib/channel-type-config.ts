@@ -178,12 +178,12 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   62: {
     id: 62,
     name: CHANNEL_TYPES[62],
-    icon: 'Ali',
+    icon: 'StateCloud',
     defaultBaseUrl: 'https://ai.ctaigw.cn',
     hints: {
       baseUrl: 'Default: https://ai.ctaigw.cn',
-      key: 'Ctyun Video TokenHub API Key',
-      models: 'HappyHorse and Wanx video models supported by Ctyun Video',
+      key: 'Ctyun TokenHub API Key',
+      models: 'Models supported by Ctyun (Seedream, Wanx, HappyHorse, MiniMax-H3)',
     },
   },
   63: {

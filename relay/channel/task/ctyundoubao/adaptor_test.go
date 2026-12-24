@@ -34,6 +34,14 @@ func TestGetVideoInputRatio(t *testing.T) {
 	assert.True(t, ok)
 	assert.InDelta(t, 46.0/70.0, ratio, 0.0001)
 
+	ratio, ok = GetVideoInputRatio("cdance2.5-0807", "4k", false)
+	assert.True(t, ok)
+	assert.InDelta(t, 31.0/70.0, ratio, 0.0001)
+
+	ratio, ok = GetVideoInputRatio("cdance2.5-0807", "4k", true)
+	assert.True(t, ok)
+	assert.InDelta(t, 19.0/70.0, ratio, 0.0001)
+
 	// 2. cdance2.0-0807
 	ratio, ok = GetVideoInputRatio("cdance2.0-0807", "720p", false)
 	assert.True(t, ok)

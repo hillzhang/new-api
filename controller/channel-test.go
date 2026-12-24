@@ -83,7 +83,6 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 		constant.ChannelTypeDoubaoVideo,
 		constant.ChannelTypeWangsuVideo,
 		constant.ChannelTypeVidu,
-		constant.ChannelTypeCtyunVideo,
 		constant.ChannelTypeCtyunDoubaoVideo,
 	}
 	if lo.Contains(unsupportedTestChannelTypes, channel.Type) {

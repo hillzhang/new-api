@@ -59,7 +59,7 @@ const (
 	ChannelTypeSub2API        = 59
 	ChannelTypeNewAPI         = 60
 	ChannelTypeWangsuVideo      = 61
-	ChannelTypeCtyunVideo       = 62
+	ChannelTypeCtyun            = 62
 	ChannelTypeCtyunDoubaoVideo = 63
 	ChannelTypeDummy            // this one is only for count, do not add any channel after this
 
@@ -191,7 +191,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeSub2API:        "Sub2API",
 	ChannelTypeNewAPI:         "New API",
 	ChannelTypeWangsuVideo:      "WangsuVideo",
-	ChannelTypeCtyunVideo:       "CtyunVideo",
+	ChannelTypeCtyun:            "Ctyun",
 	ChannelTypeCtyunDoubaoVideo: "CtyunDoubaoVideo",
 }
 

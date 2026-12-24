@@ -104,7 +104,7 @@ export function getChannelTypeIcon(type: number): string {
     55: 'OpenAI', // Sora
     54: 'Doubao', // DoubaoVideo
     61: 'Doubao', // WangsuVideo
-    62: 'Ali', // CtyunVideo
+    62: 'StateCloud', // Ctyun
     63: 'Doubao', // CtyunDoubaoVideo
     56: 'Replicate', // Replicate
 

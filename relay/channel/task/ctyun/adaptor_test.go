@@ -16,7 +16,7 @@ import (
 func testRelayInfo() *relaycommon.RelayInfo {
 	return &relaycommon.RelayInfo{
 		ChannelMeta: &relaycommon.ChannelMeta{
-			ChannelType:    constant.ChannelTypeCtyunVideo,
+			ChannelType:    constant.ChannelTypeCtyun,
 			ChannelBaseUrl: "https://ai.ctaigw.cn",
 			ApiKey:         "sk-test-ctyun-key",
 		},
