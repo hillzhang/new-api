@@ -1111,3 +1111,51 @@ func TestPrepareNonTieredBillingForSelectedGroupPaidToFreeKeepsSession(t *testin
 	assert.False(t, relayInfo.PriceData.FreeModel)
 	assert.Equal(t, 50_000, relayInfo.FinalPreConsumedQuota)
 }
+
+func TestBuildTieredTokenParams_OpenAICacheCreation1h(t *testing.T) {
+	expr := "p*0.38 + c*1.52 + cr*0.0076 + cc*0.38 + cc1h*0.76"
+	usedVars := billingexpr.UsedVars(expr)
+
+	// Case 1: top-level usage.cache_creation (e.g. Tianyi/Moonshot kimi-k3.2-flash)
+	usageTop := &dto.Usage{
+		PromptTokens:     2206,
+		CompletionTokens: 298,
+		PromptTokensDetails: dto.InputTokenDetails{
+			CachedTokens:     0,
+			CacheWriteTokens: 2048,
+		},
+		CacheCreation: &dto.CacheCreationDetails{
+			Ephemeral5mInputTokens: 0,
+			Ephemeral1hInputTokens: 2048,
+		},
+	}
+	paramsTop := BuildTieredTokenParams(usageTop, false, usedVars)
+	assert.Equal(t, float64(158), paramsTop.P)
+	assert.Equal(t, float64(298), paramsTop.C)
+	assert.Equal(t, float64(0), paramsTop.CC)
+	assert.Equal(t, float64(2048), paramsTop.CC1h)
+
+	info := makeRelayInfo(expr, 1.0, 100, 50)
+	ok, quota, _ := TryTieredSettle(info, paramsTop)
+	require.True(t, ok)
+	// (158*0.38 + 298*1.52 + 2048*0.76) / 1e6 * 500_000 = 1034.74
+	assert.Equal(t, 1035, quota)
+
+	// Case 2: nested prompt_tokens_details.cache_creation with both 5m and 1h
+	usageNested := &dto.Usage{
+		PromptTokens:     2500,
+		CompletionTokens: 100,
+		PromptTokensDetails: dto.InputTokenDetails{
+			CachedTokens: 100,
+			CacheCreation: &dto.CacheCreationDetails{
+				Ephemeral5mInputTokens: 500,
+				Ephemeral1hInputTokens: 1500,
+			},
+		},
+	}
+	paramsNested := BuildTieredTokenParams(usageNested, false, usedVars)
+	assert.Equal(t, float64(400), paramsNested.P)
+	assert.Equal(t, float64(100), paramsNested.CR)
+	assert.Equal(t, float64(500), paramsNested.CC)
+	assert.Equal(t, float64(1500), paramsNested.CC1h)
+}

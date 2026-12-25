@@ -239,8 +239,61 @@ type Usage struct {
 	ClaudeCacheCreation5mTokens int `json:"claude_cache_creation_5_m_tokens"`
 	ClaudeCacheCreation1hTokens int `json:"claude_cache_creation_1_h_tokens"`
 
+	// CacheCreation carries 5m/1h cache write breakdown reported at top-level usage.cache_creation
+	// by OpenAI-compatible gateways (e.g. Moonshot / Tianyi streaming responses).
+	CacheCreation *CacheCreationDetails `json:"cache_creation,omitempty"`
+
 	// OpenRouter Params
 	Cost any `json:"cost,omitempty"`
+}
+
+// CacheCreationDetails describes explicit cache creation token breakdowns by TTL.
+type CacheCreationDetails struct {
+	CacheCreationInputTokens int    `json:"cache_creation_input_tokens,omitempty"`
+	Ephemeral5mInputTokens   int    `json:"ephemeral_5m_input_tokens,omitempty"`
+	Ephemeral1hInputTokens   int    `json:"ephemeral_1h_input_tokens,omitempty"`
+	CacheType                string `json:"cache_type,omitempty"`
+}
+
+// GetCacheCreationSplit returns (5m, 1h) cache creation tokens across Anthropic-derived
+// fields and OpenAI-compatible nested cache_creation objects.
+func (u *Usage) GetCacheCreationSplit() (int, int) {
+	if u == nil {
+		return 0, 0
+	}
+	if u.ClaudeCacheCreation5mTokens > 0 || u.ClaudeCacheCreation1hTokens > 0 {
+		cc5m := u.ClaudeCacheCreation5mTokens
+		cc1h := u.ClaudeCacheCreation1hTokens
+		if cc5m < 0 {
+			cc5m = 0
+		}
+		if cc1h < 0 {
+			cc1h = 0
+		}
+		return cc5m, cc1h
+	}
+	details := u.CacheCreation
+	if details == nil {
+		details = u.PromptTokensDetails.CacheCreation
+	}
+	if details == nil && u.InputTokensDetails != nil {
+		details = u.InputTokensDetails.CacheCreation
+	}
+	if details == nil {
+		return 0, 0
+	}
+	cc5m := details.Ephemeral5mInputTokens
+	cc1h := details.Ephemeral1hInputTokens
+	if cc5m == 0 && cc1h == 0 && details.CacheCreationInputTokens > 0 {
+		cc5m = details.CacheCreationInputTokens
+	}
+	if cc5m < 0 {
+		cc5m = 0
+	}
+	if cc1h < 0 {
+		cc1h = 0
+	}
+	return cc5m, cc1h
 }
 
 type OpenAIVideoResponse struct {
@@ -260,8 +313,9 @@ type InputTokenDetails struct {
 	// prompt_tokens_details.cache_write_tokens (Chat Completions) or
 	// input_tokens_details.cache_write_tokens (Responses). It is billed at the
 	// cache-creation price.
-	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
-	TextTokens       int `json:"text_tokens"`
+	CacheWriteTokens int                   `json:"cache_write_tokens,omitempty"`
+	CacheCreation    *CacheCreationDetails `json:"cache_creation,omitempty"`
+	TextTokens       int                   `json:"text_tokens"`
 	AudioTokens      int `json:"audio_tokens"`
 	ImageTokens      int `json:"image_tokens"`
 }
