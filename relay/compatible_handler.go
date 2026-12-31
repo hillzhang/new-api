@@ -84,7 +84,7 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	shouldUseResponses := service.ShouldChatCompletionsUseResponsesGlobal(info.ChannelId, info.ChannelType, info.OriginModelName)
 	if !shouldUseResponses {
 		hasFunctions := len(request.Functions) > 0 && string(request.Functions) != "null" && string(request.Functions) != "[]"
-		hasTools := len(request.Tools) > 0 || hasFunctions
+		hasTools := len(request.Tools) > 0 || hasFunctions || request.WebSearchOptions != nil
 		if ShouldUseResponsesForGPT6Tools(info.ChannelType, info.UpstreamModelName, request.Model, hasTools) {
 			shouldUseResponses = true
 		}

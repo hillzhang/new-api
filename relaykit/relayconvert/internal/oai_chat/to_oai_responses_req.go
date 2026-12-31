@@ -286,8 +286,9 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 	}
 
 	var toolsRaw json.RawMessage
-	if req.Tools != nil {
-		tools := make([]map[string]any, 0, len(req.Tools))
+	if req.Tools != nil || req.WebSearchOptions != nil {
+		tools := make([]map[string]any, 0, len(req.Tools)+1)
+		hasWebSearch := false
 		for _, tool := range req.Tools {
 			switch tool.Type {
 			case "function":
@@ -298,6 +299,9 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 					"parameters":  tool.Function.Parameters,
 				})
 			default:
+				if tool.Type == "web_search" || tool.Type == "web_search_preview" {
+					hasWebSearch = true
+				}
 				// Best-effort: keep original tool shape for unknown types.
 				var m map[string]any
 				if b, err := kitutil.Marshal(tool); err == nil {
@@ -308,6 +312,16 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 				}
 				tools = append(tools, m)
 			}
+		}
+		if req.WebSearchOptions != nil && !hasWebSearch {
+			wsTool := map[string]any{"type": "web_search_preview"}
+			if req.WebSearchOptions.SearchContextSize != "" {
+				wsTool["search_context_size"] = req.WebSearchOptions.SearchContextSize
+			}
+			if len(req.WebSearchOptions.UserLocation) > 0 && string(req.WebSearchOptions.UserLocation) != "null" {
+				wsTool["user_location"] = req.WebSearchOptions.UserLocation
+			}
+			tools = append(tools, wsTool)
 		}
 		toolsRaw, _ = kitutil.Marshal(tools)
 	}
